@@ -234,6 +234,42 @@ class TenantFlowTest {
         var invitation=tenants.invite(tenant,"page-owner","invitee","READER");tenants.cancelInvitation(tenant,"page-owner",invitation.id());
         assertThrows(org.springframework.web.server.ResponseStatusException.class,()->tenants.accept(tenant,"invitee",invitation.id(),invitation.token()));
     }
+    @Test void renamingBackendApplicationPreservesIssuedToken() throws Exception {
+        String tenant=tenants.create("rename-owner","Rename tenant");
+        var app=apps.createTenant(tenant,"rename-owner","demo","Original name",Set.of(),Set.of("demo:target:read"),true,false);
+        apps.approve(tenant,"rename-owner",app.clientId(),Set.of("demo:target:read"),true);
+        String accessToken=machine(app,"demo:target:read");
+
+        apps.updateTenantClient(tenant,"rename-owner",app.clientId()," New name ",null);
+
+        assertEquals("New name",apps.findByClientId(app.clientId()).getClientName());
+        assertTrue(tokens.identity("Bearer "+accessToken).application());
+    }
+
+    @Test void tenantAdminCanReplaceDelegatedRedirectUrisWithoutChangingClientIdentity() {
+        String tenant=tenants.create("redirect-owner","Redirect tenant");
+        String other=tenants.create("redirect-other","Other tenant");
+        String original="https://example.test/old";
+        String replacement="https://example.test/new";
+        var app=apps.createTenant(tenant,"redirect-owner","demo","Reader",Set.of(original),Set.of("demo:target:read"),false,false);
+        apps.approve(tenant,"redirect-owner",app.clientId(),Set.of("demo:target:read"),true);
+        var before=apps.findByClientId(app.clientId());
+
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+            ()->apps.updateTenantClient(other,"redirect-other",app.clientId(),"Reader",Set.of(replacement)));
+        assertThrows(IllegalArgumentException.class,
+            ()->apps.updateTenantClient(tenant,"redirect-owner",app.clientId(),"Reader",Set.of("https://*.example.test/new")));
+        apps.updateTenantClient(tenant,"redirect-owner",app.clientId(),"Renamed reader",Set.of(replacement));
+
+        var after=apps.findByClientId(app.clientId());
+        assertEquals(before.getId(),after.getId());
+        assertEquals("Renamed reader",after.getClientName());
+        assertEquals(before.getClientSecret(),after.getClientSecret());
+        assertEquals(before.getScopes(),after.getScopes());
+        assertEquals(Set.of(replacement),after.getRedirectUris());
+        assertEquals(Set.of(replacement),apps.tenantClients(tenant,"redirect-owner").get(0).redirectUris());
+    }
+
     @Test void delegatedConsentCannotCrossTenantOrSurviveMembershipRemoval() throws Exception {
         String tenant=tenants.create("delegate-owner","Delegated tenant");
         var invitation=tenants.invite(tenant,"delegate-owner","delegate-user","MEMBER");tenants.accept(tenant,"delegate-user",invitation.id(),invitation.token());

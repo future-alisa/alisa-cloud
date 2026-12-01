@@ -17,7 +17,7 @@ public class OAuthApplications implements RegisteredClientRepository {
     private com.alisa.user.tenant.TenantDirectory tenants;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     public void setTenants(com.alisa.user.tenant.TenantDirectory value) {tenants=value;}
-    public record TenantClient(String clientId,String ownerId,String name,String kind,String approval,boolean enabled,Set<String> requestedScopes,Set<String> scopes,String applicationId) {}
+    public record TenantClient(String clientId,String ownerId,String name,String kind,String approval,boolean enabled,Set<String> requestedScopes,Set<String> scopes,String applicationId,Set<String> redirectUris) {}
     public record TenantInfo(String tenantId,String kind,String approval) {}
     public TenantInfo tenantInfo(String clientId) {
         if(tenants==null) return new TenantInfo("","application","APPROVED");
@@ -147,8 +147,61 @@ public class OAuthApplications implements RegisteredClientRepository {
     public List<TenantClient> tenantClients(String tenant,String actor) {
         requireTenants();tenants.member(tenant,actor);boolean admin=Set.of("OWNER","ADMIN").contains(tenants.role(tenant,actor));
         return jdbc.query("select a.client_id,a.owner_id,c.client_name,a.kind,a.approval,a.enabled,a.requested_scopes,c.id,a.application_id from alisa_oauth_application a join oauth2_registered_client c on c.client_id=a.client_id where a.tenant_id=? and (?=true or a.owner_id=?)",
-            (r,n)->new TenantClient(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getBoolean(6),scopeSet(r.getString(7)),clients.findById(r.getString(8)).getScopes(),r.getString(9)),tenant,admin,actor);
+            (r,n)->{
+                var client=clients.findById(r.getString(8));
+                return new TenantClient(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getBoolean(6),
+                    scopeSet(r.getString(7)),client.getScopes(),r.getString(9),client.getRedirectUris());
+            },tenant,admin,actor);
     }
+
+    @Transactional
+    public void updateTenantClient(String tenant, String actor, String clientId, String name, Set<String> redirects) {
+        requireTenants();
+        lockTenant(tenant);
+        tenants.admin(tenant, actor);
+        var info = tenantInfo(clientId);
+        if (info == null || !tenant.equals(info.tenantId()) || !Set.of("application", "machine").contains(info.kind())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        if (name == null || name.isBlank() || name.trim().length() > 100) {
+            throw new IllegalArgumentException("Invalid application name");
+        }
+        var enabledApps = jdbc.queryForList(
+            "select application_id from alisa_oauth_application where client_id=? and enabled=true", String.class, clientId);
+        if (enabledApps.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var client = clients.findByClientId(clientId);
+        String updatedName = name.trim();
+        boolean nameChanged = !client.getClientName().equals(updatedName);
+        boolean redirectsChanged = redirects != null && !client.getRedirectUris().equals(redirects);
+        if (redirects != null && !"application".equals(info.kind())) {
+            throw new IllegalArgumentException("Only delegated clients have redirect URIs");
+        }
+        if (!nameChanged && !redirectsChanged) return;
+
+        var updated = RegisteredClient.from(client).clientName(updatedName);
+        if (redirectsChanged) {
+            if (redirects.isEmpty() || redirects.size() > 10 ||
+                redirects.stream().anyMatch(uri -> uri == null || uri.contains(",")) ||
+                String.join(",", redirects).length() > 1000) {
+                throw new IllegalArgumentException("Invalid redirect URIs");
+            }
+            boolean publicClient = client.getClientAuthenticationMethods().contains(ClientAuthenticationMethod.NONE);
+            redirects.forEach(uri -> validateRedirect(enabledApps.get(0), publicClient, uri));
+            updated.redirectUris(uris -> {
+                uris.clear();
+                uris.addAll(redirects);
+            });
+        }
+        clients.save(updated.build());
+        if (redirectsChanged) {
+            clearTokens(client.getId());
+            tenants.audit(tenant, actor, "APPLICATION_REDIRECT_URIS_UPDATED", clientId, "{}");
+        }
+        if (nameChanged) {
+            tenants.audit(tenant, actor, "APPLICATION_RENAMED", clientId, "{}");
+        }
+    }
+
     @Transactional public void approve(String tenant,String actor,String clientId,Set<String> scopes,boolean approve) {
         requireTenants();lockTenant(tenant);tenants.admin(tenant,actor);var info=tenantInfo(clientId);
         if(info==null || !tenant.equals(info.tenantId()) || !Set.of("machine","application").contains(info.kind())) throw new ResponseStatusException(HttpStatus.NOT_FOUND);

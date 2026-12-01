@@ -90,6 +90,12 @@ public class TenantController {
         catalog.getApplications().keySet().forEach(app->result.put(app,catalog.catalog(app)));return result;
     }
     @PostMapping("/{tenant}/applications") public ResponseEntity<?> application(@RequestHeader(value="Authorization",required=false) String token,@PathVariable String tenant,@RequestBody ClientInput input) {return secret(apps.createTenant(tenant,user(token),input.applicationId(),input.name(),input.redirectUris(),input.scopes(),input.machine(),input.publicClient()));}
+    public record ApplicationSettingsInput(String name, Set<String> redirectUris) {}
+    @PutMapping("/{tenant}/applications/{client}/settings")
+    public void updateApplicationSettings(@RequestHeader(value="Authorization",required=false) String token,
+                                   @PathVariable String tenant, @PathVariable String client, @RequestBody ApplicationSettingsInput input) {
+        apps.updateTenantClient(tenant,user(token),client,input.name(),input.redirectUris());
+    }
     @PutMapping("/{tenant}/applications/{client}/approval") public void approve(@RequestHeader(value="Authorization",required=false) String token,@PathVariable String tenant,@PathVariable String client,@RequestBody Approval input) {apps.approve(tenant,user(token),client,input.scopes(),input.approve());}
     @DeleteMapping("/{tenant}/applications/{client}") public void disable(@RequestHeader(value="Authorization",required=false) String token,@PathVariable String tenant,@PathVariable String client) {apps.disableTenantClient(tenant,user(token),client);}
     @PostMapping("/{tenant}/applications/{client}/secret") public ResponseEntity<?> rotate(@RequestHeader(value="Authorization",required=false) String token,@PathVariable String tenant,@PathVariable String client) {return secret(apps.rotate(tenant,user(token),client));}

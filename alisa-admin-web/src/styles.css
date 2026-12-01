@@ -2788,3 +2788,23 @@ th {
 .tenant-card-top > .badge {
   flex-shrink: 0;
 }
+
+
+.permission-group summary {
+  cursor: pointer;
+}
+
+.permission-rules {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0;
+  margin: 0.5rem 0 0;
+  list-style: none;
+}
+
+.permission-rules li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
