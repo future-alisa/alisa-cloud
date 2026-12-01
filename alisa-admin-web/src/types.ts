@@ -29,6 +29,7 @@ export interface Client {
   approval: "PENDING" | "APPROVED" | "REJECTED";
   enabled: boolean;
   requestedScopes: string[];
+  redirectUris?: string[];
   scopes: string[];
 }
 export interface Credentials {

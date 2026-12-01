@@ -25,6 +25,8 @@ const actionNames: Record<string, string> = {
   create: "创建",
   update: "修改",
   delete: "删除",
+  manage: "管理",
+  write: "写入",
 };
 export default function PermissionsPage() {
   const { selected } = useTenants();
@@ -70,10 +72,17 @@ export default function PermissionsPage() {
       .get(permission.subjectId) ?? "";
   const filtered =
     permissions.data?.filter((p) =>
-      `${p.applicationId} ${subjectName(p)} ${p.subjectId} ${p.resourceType} ${p.resourceId} ${p.action}`
+      `${p.applicationId} ${subjectName(p)} ${p.subjectId} ${p.resourceType} ${p.resourceId} ${p.action} ${actionNames[p.action] || ""}`
         .toLowerCase()
         .includes(search.toLowerCase())
     ) || [];
+  const groups = new Map<string, Permission[]>();
+  for (const permission of filtered) {
+    const key = JSON.stringify([permission.subjectType, permission.subjectId, permission.applicationId]);
+    const group = groups.get(key) ?? [];
+    group.push(permission);
+    groups.set(key, group);
+  }
   return (
     <>
       <PageTitle
@@ -105,7 +114,7 @@ export default function PermissionsPage() {
             <h2>
               授权策略{" "}
               <span className="count-label">
-                {permissions.data?.length ?? "—"}
+                {permissions.data ? groups.size : "—"}
               </span>
             </h2>
           </div>
@@ -144,57 +153,53 @@ export default function PermissionsPage() {
                 <tr>
                   <th>授权主体</th>
                   <th>接入业务</th>
-                  <th>资源类型</th>
-                  <th>资源范围</th>
-                  <th>允许操作</th>
-                  <th className="align-right">操作</th>
+                  <th>授权范围（展开查看）</th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((p) => (
-                  <tr key={JSON.stringify(p)}>
-                    <td>
-                      <div className="subject-cell">
-                        <Badge
-                          tone={
-                            p.subjectType === "APPLICATION" ? "blue" : "neutral"
-                          }
-                        >
-                          {p.subjectType === "APPLICATION" ? "应用" : "用户"}
-                        </Badge>
-                        {subjectName(p) && <strong>{subjectName(p)}</strong>}
-                        <Id value={p.subjectId} />
-                      </div>
-                    </td>
-                    <td>{p.applicationId}</td>
-                    <td>
-                      <code>{p.resourceType}</code>
-                    </td>
-                    <td>
-                      {p.resourceId === "*" ? (
-                        <span className="scope-all">
-                          本租户全部资源 <code>*</code>
-                        </span>
-                      ) : (
-                        <Id value={p.resourceId} />
-                      )}
-                    </td>
-                    <td>
-                      <Badge tone="green">
-                        {actionNames[p.action] || p.action}
-                      </Badge>
-                    </td>
-                    <td className="align-right">
-                      <Button
-                        variant="ghost"
-                        className="danger-text"
-                        onClick={() => setRemove(p)}
-                      >
-                        撤销
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
+                {Array.from(groups, ([key, group]) => {
+                  const [subject] = group;
+                  const types = [...new Set(group.map((rule) => rule.resourceType))];
+                  const actions = [...new Set(group.map((rule) => actionNames[rule.action] || rule.action))];
+                  return (
+                    <tr key={key}>
+                      <td>
+                        <div className="subject-cell">
+                          <Badge tone={subject.subjectType === "APPLICATION" ? "blue" : "neutral"}>
+                            {subject.subjectType === "APPLICATION" ? "应用" : "用户"}
+                          </Badge>
+                          {subjectName(subject) ? <strong>{subjectName(subject)}</strong> : <Id value={subject.subjectId} />}
+                        </div>
+                      </td>
+                      <td>{subject.applicationId}</td>
+                      <td>
+                        <details className="permission-group">
+                          <summary>
+                            {types.slice(0, 3).join("、")}{types.length > 3 ? ` 等 ${types.length} 种` : ""}
+                            <span className="muted">{actions.length === 1 ? ` · ${actions[0]}` : ""} · {group.length} 条</span>
+                          </summary>
+                          {subjectName(subject) && <Id value={subject.subjectId} />}
+                          <ul className="permission-rules">
+                            {group.map((rule) => (
+                              <li key={JSON.stringify(rule)}>
+                                <code>{rule.resourceType}</code>
+                                <Badge tone="green">{actionNames[rule.action] || rule.action}</Badge>
+                                {rule.resourceId === "*" ? <span>本租户全部资源</span> : <Id value={rule.resourceId} />}
+                                <Button
+                                  variant="ghost"
+                                  className="danger-text"
+                                  onClick={() => setRemove(rule)}
+                                >
+                                  撤销
+                                </Button>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

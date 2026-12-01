@@ -49,6 +49,7 @@ export default function ApplicationsPage() {
   const [create, setCreate] = useState<"app" | "resource" | null>(null);
   const [review, setReview] = useState<Client | null>(null);
   const [details, setDetails] = useState<Client | null>(null);
+  const [editRedirects, setEditRedirects] = useState<Client | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [credentials, setCredentials] = useState<Credentials | null>(null);
   const toast = useToast();
@@ -349,6 +350,22 @@ export default function ApplicationsPage() {
               </p>
             )}
           </div>
+          {details.kind === "application" && details.redirectUris && (
+            <div>
+              <h3>回调地址</h3>
+              <ul>
+                {details.redirectUris.map((uri) => <li key={uri}><code>{uri}</code></li>)}
+              </ul>
+              {admin && details.enabled && (
+                <Button onClick={() => {
+                  setEditRedirects(details);
+                  setDetails(null);
+                }}>
+                  编辑回调地址
+                </Button>
+              )}
+            </div>
+          )}
           {details.enabled && (
             <div className="detail-actions">
               {admin && (
@@ -410,6 +427,21 @@ export default function ApplicationsPage() {
           )}
         </Modal>
       )}
+      {editRedirects && (
+        <EditRedirectsDialog
+          client={editRedirects}
+          onClose={() => {
+            setDetails(editRedirects);
+            setEditRedirects(null);
+          }}
+          onSaved={(redirectUris) => {
+            setDetails({ ...editRedirects, redirectUris });
+            setEditRedirects(null);
+            apps.reload();
+            toast("回调地址已更新");
+          }}
+        />
+      )}
       {confirm && (
         <ConfirmDialog
           title={confirm.title}
@@ -440,6 +472,46 @@ export default function ApplicationsPage() {
         />
       )}
     </>
+  );
+}
+function EditRedirectsDialog({ client, onClose, onSaved }: {
+  client: Client;
+  onClose: () => void;
+  onSaved: (redirectUris: string[]) => void;
+}) {
+  const { selected } = useTenants();
+  const { api } = useSession();
+  const action = useAction();
+  const [value, setValue] = useState(client.redirectUris?.join("\n") ?? "");
+  const redirectUris = [...new Set(value.split("\n").map((uri) => uri.trim()).filter(Boolean))];
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    await action.run(async () => {
+      await api(tenantPath(selected!.id, `/applications/${client.clientId}/redirect-uris`), {
+        method: "PUT",
+        body: { redirectUris },
+      });
+      onSaved(redirectUris);
+    });
+  }
+
+  return (
+    <Modal
+      title="编辑回调地址"
+      description="每行填写一个精确地址。保存变更后，该应用的现有令牌和用户同意记录会失效。"
+      onClose={onClose}
+      busy={action.pending}
+    >
+      <form onSubmit={submit}>
+        <label>
+          回调地址
+          <textarea autoFocus required rows={4} value={value} onChange={(event) => setValue(event.target.value)} />
+        </label>
+        <Alert>{action.error}</Alert>
+        <FormFooter onClose={onClose} pending={action.pending} disabled={!redirectUris.length} />
+      </form>
+    </Modal>
   );
 }
 function CreateClientDialog({

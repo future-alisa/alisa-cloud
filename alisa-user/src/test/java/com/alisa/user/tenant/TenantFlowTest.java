@@ -234,6 +234,29 @@ class TenantFlowTest {
         var invitation=tenants.invite(tenant,"page-owner","invitee","READER");tenants.cancelInvitation(tenant,"page-owner",invitation.id());
         assertThrows(org.springframework.web.server.ResponseStatusException.class,()->tenants.accept(tenant,"invitee",invitation.id(),invitation.token()));
     }
+    @Test void tenantAdminCanReplaceDelegatedRedirectUrisWithoutChangingClientIdentity() {
+        String tenant=tenants.create("redirect-owner","Redirect tenant");
+        String other=tenants.create("redirect-other","Other tenant");
+        String original="https://example.test/old";
+        String replacement="https://example.test/new";
+        var app=apps.createTenant(tenant,"redirect-owner","demo","Reader",Set.of(original),Set.of("demo:target:read"),false,false);
+        apps.approve(tenant,"redirect-owner",app.clientId(),Set.of("demo:target:read"),true);
+        var before=apps.findByClientId(app.clientId());
+
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+            ()->apps.updateRedirectUris(other,"redirect-other",app.clientId(),Set.of(replacement)));
+        assertThrows(IllegalArgumentException.class,
+            ()->apps.updateRedirectUris(tenant,"redirect-owner",app.clientId(),Set.of("https://*.example.test/new")));
+        apps.updateRedirectUris(tenant,"redirect-owner",app.clientId(),Set.of(replacement));
+
+        var after=apps.findByClientId(app.clientId());
+        assertEquals(before.getId(),after.getId());
+        assertEquals(before.getClientSecret(),after.getClientSecret());
+        assertEquals(before.getScopes(),after.getScopes());
+        assertEquals(Set.of(replacement),after.getRedirectUris());
+        assertEquals(Set.of(replacement),apps.tenantClients(tenant,"redirect-owner").get(0).redirectUris());
+    }
+
     @Test void delegatedConsentCannotCrossTenantOrSurviveMembershipRemoval() throws Exception {
         String tenant=tenants.create("delegate-owner","Delegated tenant");
         var invitation=tenants.invite(tenant,"delegate-owner","delegate-user","MEMBER");tenants.accept(tenant,"delegate-user",invitation.id(),invitation.token());
