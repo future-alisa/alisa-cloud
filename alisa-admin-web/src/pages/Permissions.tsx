@@ -28,6 +28,10 @@ const actionNames: Record<string, string> = {
   manage: "管理",
   write: "写入",
 };
+function permissionGroupKey({ subjectType, subjectId, applicationId }: Permission) {
+  return JSON.stringify([subjectType, subjectId, applicationId]);
+}
+
 export default function PermissionsPage() {
   const { selected } = useTenants();
   const { api } = useSession();
@@ -47,6 +51,8 @@ export default function PermissionsPage() {
   const [search, setSearch] = useState("");
   const [create, setCreate] = useState(false);
   const [remove, setRemove] = useState<Permission | null>(null);
+  const [managed, setManaged] = useState<{ tenantId: string; subject: Permission } | null>(null);
+  const managedSubject = managed?.tenantId === selected?.id ? managed?.subject : undefined;
   const toast = useToast();
   if (!admin)
     return (
@@ -78,11 +84,14 @@ export default function PermissionsPage() {
     ) || [];
   const groups = new Map<string, Permission[]>();
   for (const permission of filtered) {
-    const key = JSON.stringify([permission.subjectType, permission.subjectId, permission.applicationId]);
+    const key = permissionGroupKey(permission);
     const group = groups.get(key) ?? [];
     group.push(permission);
     groups.set(key, group);
   }
+  const managedRules = managedSubject
+    ? permissions.data?.filter((rule) => permissionGroupKey(rule) === permissionGroupKey(managedSubject)) ?? []
+    : [];
   return (
     <>
       <PageTitle
@@ -153,7 +162,8 @@ export default function PermissionsPage() {
                 <tr>
                   <th>授权主体</th>
                   <th>接入业务</th>
-                  <th>授权范围（展开查看）</th>
+                  <th>授权范围</th>
+                  <th className="align-right">操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -173,29 +183,16 @@ export default function PermissionsPage() {
                       </td>
                       <td>{subject.applicationId}</td>
                       <td>
-                        <details className="permission-group">
-                          <summary>
-                            {types.slice(0, 3).join("、")}{types.length > 3 ? ` 等 ${types.length} 种` : ""}
-                            <span className="muted">{actions.length === 1 ? ` · ${actions[0]}` : ""} · {group.length} 条</span>
-                          </summary>
-                          {subjectName(subject) && <Id value={subject.subjectId} />}
-                          <ul className="permission-rules">
-                            {group.map((rule) => (
-                              <li key={JSON.stringify(rule)}>
-                                <code>{rule.resourceType}</code>
-                                <Badge tone="green">{actionNames[rule.action] || rule.action}</Badge>
-                                {rule.resourceId === "*" ? <span>本租户全部资源</span> : <Id value={rule.resourceId} />}
-                                <Button
-                                  variant="ghost"
-                                  className="danger-text"
-                                  onClick={() => setRemove(rule)}
-                                >
-                                  撤销
-                                </Button>
-                              </li>
-                            ))}
-                          </ul>
-                        </details>
+                        {types.slice(0, 3).join("、")}{types.length > 3 ? ` 等 ${types.length} 种` : ""}
+                        <span className="muted">{actions.length === 1 ? ` · ${actions[0]}` : ""} · {group.length} 条</span>
+                      </td>
+                      <td className="align-right">
+                        <Button
+                          variant="ghost"
+                          onClick={() => setManaged({ tenantId: selected!.id, subject })}
+                        >
+                          管理授权
+                        </Button>
                       </td>
                     </tr>
                   );
@@ -211,11 +208,55 @@ export default function PermissionsPage() {
           所有者和管理员拥有租户内的管理权限；普通用户还受数据归属限制。后台应用仅能访问明确授予的资源。
         </span>
       </div>
+      {managedSubject && !create && !remove && (
+        <Modal
+          wide
+          title="管理资源授权"
+          description={`${subjectName(managedSubject) || shortId(managedSubject.subjectId)} · ${managedSubject.applicationId}`}
+          onClose={() => setManaged(null)}
+        >
+          {permissions.loading ? (
+            <Loading />
+          ) : permissions.error ? (
+            <ErrorState message={permissions.error} retry={permissions.reload} />
+          ) : !managedRules.length ? (
+            <p className="muted">暂无资源授权</p>
+          ) : (
+            <ul className="permission-rules">
+              {managedRules.map((rule) => (
+                <li key={JSON.stringify(rule)}>
+                  <code>{rule.resourceType}</code>
+                  <Badge tone="green">{actionNames[rule.action] || rule.action}</Badge>
+                  {rule.resourceId === "*" ? <span>本租户全部资源</span> : <Id value={rule.resourceId} />}
+                  <Button variant="ghost" className="danger-text" onClick={() => setRemove(rule)}>
+                    撤销
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <footer className="form-footer">
+            <Button onClick={() => setManaged(null)}>关闭</Button>
+            <Button
+              variant="primary"
+              icon={<Plus size={16} />}
+              disabled={!catalog.data?.[managedSubject.applicationId] ||
+                (managedSubject.subjectType === "APPLICATION"
+                  ? !apps.data?.some((app) => app.clientId === managedSubject.subjectId && app.kind === "machine" && app.enabled)
+                  : !members.data?.some((member) => member.userId === managedSubject.subjectId))}
+              onClick={() => setCreate(true)}
+            >
+              添加授权
+            </Button>
+          </footer>
+        </Modal>
+      )}
       {create && catalog.data && (
         <PermissionDialog
           catalog={catalog.data}
           members={members.data || []}
           clients={apps.data || []}
+          subject={managedSubject}
           onClose={() => setCreate(false)}
           onSaved={permissions.reload}
           onDone={() => {
@@ -248,6 +289,7 @@ function PermissionDialog({
   catalog,
   members,
   clients,
+  subject,
   onClose,
   onSaved,
   onDone,
@@ -255,6 +297,7 @@ function PermissionDialog({
   catalog: Catalog;
   members: Member[];
   clients: Client[];
+  subject?: Permission;
   onClose: () => void;
   onSaved: () => void;
   onDone: () => void;
@@ -263,11 +306,11 @@ function PermissionDialog({
   const { selected } = useTenants();
   const action = useAction();
   const [subjectType, setSubjectType] = useState<"USER" | "APPLICATION">(
-    "APPLICATION"
+    subject?.subjectType ?? "APPLICATION"
   );
-  const [subjectId, setSubjectId] = useState("");
+  const [subjectId, setSubjectId] = useState(subject?.subjectId ?? "");
   const [applicationId, setApplicationId] = useState(
-    Object.keys(catalog)[0] || ""
+    subject?.applicationId ?? (Object.keys(catalog)[0] || "")
   );
   const [scopes, setScopes] = useState<string[]>([]);
   const [resourceId, setResourceId] = useState("*");
@@ -332,6 +375,7 @@ ${reason}`);
             接入业务
             <select
               required
+              disabled={!!subject}
               value={applicationId}
               onChange={(e) => {
                 setApplicationId(e.target.value);
@@ -348,6 +392,7 @@ ${reason}`);
             <label>
               主体类型
               <select
+                disabled={!!subject}
                 value={subjectType}
                 onChange={(e) => {
                   setSubjectType(e.target.value as "USER" | "APPLICATION");
@@ -362,6 +407,7 @@ ${reason}`);
               {subjectType === "APPLICATION" ? "选择应用" : "选择成员"}
               <select
                 required
+                disabled={!!subject}
                 value={subjectId}
                 onChange={(e) => setSubjectId(e.target.value)}
               >
