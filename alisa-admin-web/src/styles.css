@@ -2790,15 +2790,11 @@ th {
 }
 
 
-.permission-group summary {
-  cursor: pointer;
-}
-
 .permission-rules {
   display: grid;
-  gap: 0.25rem;
+  gap: 0;
   padding: 0;
-  margin: 0.5rem 0 0;
+  margin: 0;
   list-style: none;
 }
 
@@ -2807,4 +2803,12 @@ th {
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
+}
+
+.permission-rules li + li {
+  border-top: 1px solid var(--border);
+}
+
+.permission-rules li > .button:last-child {
+  margin-inline-start: auto;
 }

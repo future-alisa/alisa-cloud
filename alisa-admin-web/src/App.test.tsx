@@ -226,3 +226,35 @@ it("opens an invitation after login and waits for the invited user to confirm", 
   ));
   expect(await screen.findByText("已加入租户")).toBeInTheDocument();
 });
+
+it("keeps all rules in the management dialog and presets the subject for new grants", async () => {
+  sessionStorage.setItem("alisa.admin.session", JSON.stringify(session));
+  const subject = { applicationId: "demo", subjectId: "user-1", subjectType: "USER", resourceId: "*" };
+  vi.stubGlobal("fetch", vi.fn((path: string) => {
+    if (path.endsWith("/tenants")) return respond([{ id: "tenant-1", name: "团队", enabled: true, role: "OWNER" }]);
+    if (path.endsWith("/permissions")) return respond([
+      { ...subject, resourceType: "target", action: "read" },
+      { ...subject, resourceType: "result", action: "update" },
+    ]);
+    if (path.endsWith("/catalog")) return respond({ demo: { "demo:target:read": "查看目标" } });
+    if (path.endsWith("/members")) return respond([{ userId: "user-1", username: "admin", role: "OWNER" }]);
+    return respond([]);
+  }));
+  render(
+    <MemoryRouter initialEntries={["/permissions"]}>
+      <SessionProvider><App /></SessionProvider>
+    </MemoryRouter>
+  );
+  fireEvent.change(await screen.findByRole("textbox", { name: "搜索资源权限" }), { target: { value: "target" } });
+  fireEvent.click(await screen.findByRole("button", { name: "管理授权" }));
+  const dialog = screen.getByRole("dialog", { name: "管理资源授权" });
+  expect(within(dialog).getByText("result")).toBeVisible();
+  expect(within(dialog).getAllByRole("button", { name: "撤销" })).toHaveLength(2);
+  fireEvent.click(within(dialog).getByRole("button", { name: "添加授权" }));
+  const add = screen.getByRole("dialog", { name: "添加资源授权" });
+  expect(within(add).getByLabelText("接入业务")).toHaveValue("demo");
+  expect(within(add).getByLabelText("选择成员")).toHaveValue("user-1");
+  expect(within(add).getByLabelText("选择成员")).toBeDisabled();
+  fireEvent.click(within(add).getByRole("button", { name: "取消" }));
+  expect(screen.getByRole("dialog", { name: "管理资源授权" })).toBeVisible();
+});
