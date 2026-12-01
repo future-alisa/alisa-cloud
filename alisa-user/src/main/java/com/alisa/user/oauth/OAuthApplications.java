@@ -154,29 +154,52 @@ public class OAuthApplications implements RegisteredClientRepository {
             },tenant,admin,actor);
     }
 
-    @Transactional public void updateRedirectUris(String tenant, String actor, String clientId, Set<String> redirects) {
+    @Transactional
+    public void updateTenantClient(String tenant, String actor, String clientId, String name, Set<String> redirects) {
         requireTenants();
         lockTenant(tenant);
-        tenants.admin(tenant,actor);
-        var info=tenantInfo(clientId);
-        if(info==null || !tenant.equals(info.tenantId()) || !"application".equals(info.kind())) {
+        tenants.admin(tenant, actor);
+        var info = tenantInfo(clientId);
+        if (info == null || !tenant.equals(info.tenantId()) || !Set.of("application", "machine").contains(info.kind())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        if(redirects==null || redirects.isEmpty() || redirects.size()>10 ||
-            redirects.stream().anyMatch(uri -> uri==null || uri.contains(",")) || String.join(",",redirects).length()>1000) {
-            throw new IllegalArgumentException("Invalid redirect URIs");
+        if (name == null || name.isBlank() || name.trim().length() > 100) {
+            throw new IllegalArgumentException("Invalid application name");
         }
-        var client=clients.findByClientId(clientId);
-        if(client.getRedirectUris().equals(redirects)) return;
-        String app=jdbc.queryForObject("select application_id from alisa_oauth_application where client_id=?",String.class,clientId);
-        boolean publicClient=client.getClientAuthenticationMethods().contains(ClientAuthenticationMethod.NONE);
-        redirects.forEach(uri -> validateRedirect(app,publicClient,uri));
-        clients.save(RegisteredClient.from(client).redirectUris(uris -> {
-            uris.clear();
-            uris.addAll(redirects);
-        }).build());
-        clearTokens(client.getId());
-        tenants.audit(tenant,actor,"APPLICATION_REDIRECT_URIS_UPDATED",clientId,"{}");
+        var enabledApps = jdbc.queryForList(
+            "select application_id from alisa_oauth_application where client_id=? and enabled=true", String.class, clientId);
+        if (enabledApps.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var client = clients.findByClientId(clientId);
+        String updatedName = name.trim();
+        boolean nameChanged = !client.getClientName().equals(updatedName);
+        boolean redirectsChanged = redirects != null && !client.getRedirectUris().equals(redirects);
+        if (redirects != null && !"application".equals(info.kind())) {
+            throw new IllegalArgumentException("Only delegated clients have redirect URIs");
+        }
+        if (!nameChanged && !redirectsChanged) return;
+
+        var updated = RegisteredClient.from(client).clientName(updatedName);
+        if (redirectsChanged) {
+            if (redirects.isEmpty() || redirects.size() > 10 ||
+                redirects.stream().anyMatch(uri -> uri == null || uri.contains(",")) ||
+                String.join(",", redirects).length() > 1000) {
+                throw new IllegalArgumentException("Invalid redirect URIs");
+            }
+            boolean publicClient = client.getClientAuthenticationMethods().contains(ClientAuthenticationMethod.NONE);
+            redirects.forEach(uri -> validateRedirect(enabledApps.get(0), publicClient, uri));
+            updated.redirectUris(uris -> {
+                uris.clear();
+                uris.addAll(redirects);
+            });
+        }
+        clients.save(updated.build());
+        if (redirectsChanged) {
+            clearTokens(client.getId());
+            tenants.audit(tenant, actor, "APPLICATION_REDIRECT_URIS_UPDATED", clientId, "{}");
+        }
+        if (nameChanged) {
+            tenants.audit(tenant, actor, "APPLICATION_RENAMED", clientId, "{}");
+        }
     }
 
     @Transactional public void approve(String tenant,String actor,String clientId,Set<String> scopes,boolean approve) {

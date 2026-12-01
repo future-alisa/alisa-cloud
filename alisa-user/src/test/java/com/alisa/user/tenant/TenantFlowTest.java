@@ -234,6 +234,18 @@ class TenantFlowTest {
         var invitation=tenants.invite(tenant,"page-owner","invitee","READER");tenants.cancelInvitation(tenant,"page-owner",invitation.id());
         assertThrows(org.springframework.web.server.ResponseStatusException.class,()->tenants.accept(tenant,"invitee",invitation.id(),invitation.token()));
     }
+    @Test void renamingBackendApplicationPreservesIssuedToken() throws Exception {
+        String tenant=tenants.create("rename-owner","Rename tenant");
+        var app=apps.createTenant(tenant,"rename-owner","demo","Original name",Set.of(),Set.of("demo:target:read"),true,false);
+        apps.approve(tenant,"rename-owner",app.clientId(),Set.of("demo:target:read"),true);
+        String accessToken=machine(app,"demo:target:read");
+
+        apps.updateTenantClient(tenant,"rename-owner",app.clientId()," New name ",null);
+
+        assertEquals("New name",apps.findByClientId(app.clientId()).getClientName());
+        assertTrue(tokens.identity("Bearer "+accessToken).application());
+    }
+
     @Test void tenantAdminCanReplaceDelegatedRedirectUrisWithoutChangingClientIdentity() {
         String tenant=tenants.create("redirect-owner","Redirect tenant");
         String other=tenants.create("redirect-other","Other tenant");
@@ -244,13 +256,14 @@ class TenantFlowTest {
         var before=apps.findByClientId(app.clientId());
 
         assertThrows(org.springframework.web.server.ResponseStatusException.class,
-            ()->apps.updateRedirectUris(other,"redirect-other",app.clientId(),Set.of(replacement)));
+            ()->apps.updateTenantClient(other,"redirect-other",app.clientId(),"Reader",Set.of(replacement)));
         assertThrows(IllegalArgumentException.class,
-            ()->apps.updateRedirectUris(tenant,"redirect-owner",app.clientId(),Set.of("https://*.example.test/new")));
-        apps.updateRedirectUris(tenant,"redirect-owner",app.clientId(),Set.of(replacement));
+            ()->apps.updateTenantClient(tenant,"redirect-owner",app.clientId(),"Reader",Set.of("https://*.example.test/new")));
+        apps.updateTenantClient(tenant,"redirect-owner",app.clientId(),"Renamed reader",Set.of(replacement));
 
         var after=apps.findByClientId(app.clientId());
         assertEquals(before.getId(),after.getId());
+        assertEquals("Renamed reader",after.getClientName());
         assertEquals(before.getClientSecret(),after.getClientSecret());
         assertEquals(before.getScopes(),after.getScopes());
         assertEquals(Set.of(replacement),after.getRedirectUris());

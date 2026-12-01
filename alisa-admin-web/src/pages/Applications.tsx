@@ -49,7 +49,7 @@ export default function ApplicationsPage() {
   const [create, setCreate] = useState<"app" | "resource" | null>(null);
   const [review, setReview] = useState<Client | null>(null);
   const [details, setDetails] = useState<Client | null>(null);
-  const [editRedirects, setEditRedirects] = useState<Client | null>(null);
+  const [editClient, setEditClient] = useState<Client | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [credentials, setCredentials] = useState<Credentials | null>(null);
   const toast = useToast();
@@ -356,18 +356,19 @@ export default function ApplicationsPage() {
               <ul>
                 {details.redirectUris.map((uri) => <li key={uri}><code>{uri}</code></li>)}
               </ul>
-              {admin && details.enabled && (
-                <Button onClick={() => {
-                  setEditRedirects(details);
-                  setDetails(null);
-                }}>
-                  编辑回调地址
-                </Button>
-              )}
             </div>
           )}
           {details.enabled && (
             <div className="detail-actions">
+              {admin && details.kind !== "resource" &&
+                (details.kind === "machine" || details.redirectUris) && (
+                <Button onClick={() => {
+                  setEditClient(details);
+                  setDetails(null);
+                }}>
+                  编辑应用
+                </Button>
+              )}
               {admin && (
                 <Button
                   icon={<KeyRound size={16} />}
@@ -427,18 +428,18 @@ export default function ApplicationsPage() {
           )}
         </Modal>
       )}
-      {editRedirects && (
-        <EditRedirectsDialog
-          client={editRedirects}
+      {editClient && (
+        <EditClientDialog
+          client={editClient}
           onClose={() => {
-            setDetails(editRedirects);
-            setEditRedirects(null);
+            setDetails(editClient);
+            setEditClient(null);
           }}
-          onSaved={(redirectUris) => {
-            setDetails({ ...editRedirects, redirectUris });
-            setEditRedirects(null);
+          onSaved={(client) => {
+            setDetails(client);
+            setEditClient(null);
             apps.reload();
-            toast("回调地址已更新");
+            toast("应用已更新");
           }}
         />
       )}
@@ -474,42 +475,56 @@ export default function ApplicationsPage() {
     </>
   );
 }
-function EditRedirectsDialog({ client, onClose, onSaved }: {
+function EditClientDialog({ client, onClose, onSaved }: {
   client: Client;
   onClose: () => void;
-  onSaved: (redirectUris: string[]) => void;
+  onSaved: (client: Client) => void;
 }) {
   const { selected } = useTenants();
   const { api } = useSession();
   const action = useAction();
+  const [name, setName] = useState(client.name);
   const [value, setValue] = useState(client.redirectUris?.join("\n") ?? "");
+  const delegated = client.kind === "application";
+  const original = client.redirectUris ?? [];
   const redirectUris = [...new Set(value.split("\n").map((uri) => uri.trim()).filter(Boolean))];
+  const redirectsChanged = delegated &&
+    (redirectUris.length !== original.length || redirectUris.some((uri) => !original.includes(uri)));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     await action.run(async () => {
-      await api(tenantPath(selected!.id, `/applications/${client.clientId}/redirect-uris`), {
+      await api(tenantPath(selected!.id, `/applications/${client.clientId}/settings`), {
         method: "PUT",
-        body: { redirectUris },
+        body: { name: name.trim(), ...(redirectsChanged ? { redirectUris } : {}) },
       });
-      onSaved(redirectUris);
+      onSaved({ ...client, name: name.trim(), ...(redirectsChanged ? { redirectUris } : {}) });
     });
   }
 
   return (
-    <Modal
-      title="编辑回调地址"
-      description="每行填写一个精确地址。保存变更后，该应用的现有令牌和用户同意记录会失效。"
-      onClose={onClose}
-      busy={action.pending}
-    >
+    <Modal title="编辑应用" onClose={onClose} busy={action.pending}>
       <form onSubmit={submit}>
-        <label>
-          回调地址
-          <textarea autoFocus required rows={4} value={value} onChange={(event) => setValue(event.target.value)} />
-        </label>
+        <div className="form-grid">
+          <label>
+            应用名称
+            <input autoFocus required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} />
+          </label>
+          {delegated && (
+            <label>
+              回调地址
+              <textarea required rows={4} value={value} onChange={(event) => setValue(event.target.value)} />
+              <small>每行一个精确地址。修改回调地址会撤销现有令牌和用户同意记录。</small>
+            </label>
+          )}
+        </div>
         <Alert>{action.error}</Alert>
-        <FormFooter onClose={onClose} pending={action.pending} disabled={!redirectUris.length} />
+        <FormFooter
+          onClose={onClose}
+          pending={action.pending}
+          disabled={!name.trim() || (delegated && !redirectUris.length) ||
+            (name.trim() === client.name && !redirectsChanged)}
+        />
       </form>
     </Modal>
   );
