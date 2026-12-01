@@ -1,0 +1,174 @@
+{
+  "apiVersion": "batch/v1",
+  "kind": "Job",
+  "metadata": {
+    "name": "alisa-admin-build-web-89240683f719",
+    "namespace": "alisa-infra"
+  },
+  "spec": {
+    "backoffLimit": 0,
+    "activeDeadlineSeconds": 2400,
+    "ttlSecondsAfterFinished": 7200,
+    "template": {
+      "spec": {
+        "automountServiceAccountToken": false,
+        "restartPolicy": "Never",
+        "dnsPolicy": "Default",
+        "imagePullSecrets": [
+          {
+            "name": "alisa-admin-registry-auth"
+          }
+        ],
+        "initContainers": [
+          {
+            "name": "source",
+            "image": "registry.kind.internal:5000/library/node:22-alpine",
+            "command": [
+              "node",
+              "/scripts/source.js"
+            ],
+            "env": [
+              {
+                "name": "HTTP_PROXY",
+                "value": "http://192.168.1.112:4067"
+              },
+              {
+                "name": "HTTPS_PROXY",
+                "value": "http://192.168.1.112:4067"
+              },
+              {
+                "name": "NO_PROXY",
+                "value": "localhost,127.0.0.1,.svc,.cluster.local,.kind.internal,registry.kind.internal,registry.kind.internal:5000"
+              },
+              {
+                "name": "SOURCE_REVISION",
+                "value": "89240683f71980ca9dc40b980a4efe26bf3aaca9"
+              },
+              {
+                "name": "COMPONENT",
+                "value": "web"
+              }
+            ],
+            "volumeMounts": [
+              {
+                "name": "workspace",
+                "mountPath": "/workspace"
+              },
+              {
+                "name": "scripts",
+                "mountPath": "/scripts",
+                "readOnly": true
+              }
+            ]
+          },
+          {
+            "name": "build",
+            "image": "registry.kind.internal:5000/library/node:22-alpine",
+            "command": [
+              "sh",
+              "/scripts/build-web.sh"
+            ],
+            "env": [
+              {
+                "name": "HTTP_PROXY",
+                "value": "http://192.168.1.112:4067"
+              },
+              {
+                "name": "HTTPS_PROXY",
+                "value": "http://192.168.1.112:4067"
+              },
+              {
+                "name": "NO_PROXY",
+                "value": "localhost,127.0.0.1,.svc,.cluster.local,.kind.internal,registry.kind.internal,registry.kind.internal:5000"
+              }
+            ],
+            "resources": {
+              "requests": {
+                "cpu": "250m",
+                "memory": "256Mi"
+              },
+              "limits": {
+                "cpu": "2",
+                "memory": "2Gi"
+              }
+            },
+            "volumeMounts": [
+              {
+                "name": "workspace",
+                "mountPath": "/workspace"
+              },
+              {
+                "name": "scripts",
+                "mountPath": "/scripts",
+                "readOnly": true
+              }
+            ]
+          }
+        ],
+        "containers": [
+          {
+            "name": "publish",
+            "image": "registry.kind.internal:5000/build/kaniko@sha256:a9abdacefb0d5c65d32b51ac19f85b66373b2ad5d72d99e77ff81ca39404090c",
+            "args": [
+              "--context=dir:///workspace/runtime-web",
+              "--dockerfile=Dockerfile",
+              "--destination=registry.kind.internal:5000/alisa-admin-web:src-89240683f719",
+              "--skip-tls-verify-registry=registry.kind.internal:5000",
+              "--push-retry=3",
+              "--cache=false",
+              "--reproducible",
+              "--snapshot-mode=redo"
+            ],
+            "volumeMounts": [
+              {
+                "name": "workspace",
+                "mountPath": "/workspace"
+              },
+              {
+                "name": "registry",
+                "mountPath": "/kaniko/.docker",
+                "readOnly": true
+              }
+            ],
+            "resources": {
+              "requests": {
+                "cpu": "100m",
+                "memory": "128Mi"
+              },
+              "limits": {
+                "cpu": "1",
+                "memory": "512Mi"
+              }
+            }
+          }
+        ],
+        "volumes": [
+          {
+            "name": "workspace",
+            "persistentVolumeClaim": {
+              "claimName": "alisa-admin-build-cache"
+            }
+          },
+          {
+            "name": "scripts",
+            "configMap": {
+              "name": "alisa-admin-app-settings-build-scripts"
+            }
+          },
+          {
+            "name": "registry",
+            "secret": {
+              "secretName": "alisa-admin-registry-auth",
+              "items": [
+                {
+                  "key": ".dockerconfigjson",
+                  "path": "config.json"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}
