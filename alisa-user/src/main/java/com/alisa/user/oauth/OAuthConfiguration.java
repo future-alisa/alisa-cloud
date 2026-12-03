@@ -128,9 +128,12 @@ public class OAuthConfiguration {
             };
         }
         @Bean @Order(1)
-        SecurityFilterChain protocol(HttpSecurity http, OAuthApplications clients, OAuth2AuthorizationService authorizations, com.alisa.user.service.AccessTokenService tokens) throws Exception {
+        SecurityFilterChain protocol(HttpSecurity http, OAuthApplications clients, OAuth2AuthorizationService authorizations, com.alisa.user.service.AccessTokenService tokens, JdbcTemplate jdbc) throws Exception {
             OAuth2AuthorizationServerConfiguration.applyDefaultSecurity(http);
-            http.getConfigurer(OAuth2AuthorizationServerConfigurer.class).authorizationEndpoint(c->c.consentPage("/oauth/consent"));
+            http.getConfigurer(OAuth2AuthorizationServerConfigurer.class).authorizationEndpoint(c->c.consentPage("/oauth/consent"))
+                .tokenEndpoint(c -> c.authenticationProviders(providers -> providers.replaceAll(provider ->
+                    provider instanceof org.springframework.security.oauth2.server.authorization.authentication.OAuth2RefreshTokenAuthenticationProvider
+                        ? new RefreshRotationGuard(provider, authorizations, jdbc) : provider)));
             http.exceptionHandling(c->c.authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint("/login")));
             http.addFilterBefore(new OncePerRequestFilter() {
                 @Override protected void doFilterInternal(jakarta.servlet.http.HttpServletRequest request,
@@ -182,7 +185,8 @@ public class OAuthConfiguration {
                     if(authentication instanceof OAuth2ClientAuthenticationToken client && client.isAuthenticated()) {
                         String id=client.getRegisteredClient().getClientId();
                         if(path.equals("/oauth2/token") && "refresh_token".equals(request.getParameter("grant_type"))) {
-                            var existing=authorizations.findByToken(request.getParameter("refresh_token"),OAuth2TokenType.REFRESH_TOKEN);
+                            String refresh = request.getParameter("refresh_token");
+                            var existing = refresh == null || refresh.isBlank() ? null : authorizations.findByToken(refresh, OAuth2TokenType.REFRESH_TOKEN);
                             if(existing!=null) try {clients.requireTenantUser(id,existing.getPrincipalName());}
                             catch(org.springframework.web.server.ResponseStatusException e) {response.sendError(403,"Tenant membership required");return;}
                         }
