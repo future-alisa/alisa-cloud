@@ -2,7 +2,7 @@
   "apiVersion": "batch/v1",
   "kind": "Job",
   "metadata": {
-    "name": "alisa-admin-auth-schema-e300ad46957f",
+    "name": "alisa-admin-auth-schema-150a1f9bffc5",
     "namespace": "alisa-infra",
     "annotations": {
       "argocd.argoproj.io/sync-wave": "-20"
@@ -30,7 +30,7 @@
         "containers": [
           {
             "name": "migrate",
-            "image": "registry.kind.internal:5000/alisa-admin-api@sha256:e300ad46957f1b1b5084b8a5c0553bff5aff34c918baa602d95f4870cb1c9212",
+            "image": "registry.kind.internal:5000/alisa-admin-api@sha256:150a1f9bffc51b1e7eb085c7c710446f6c0d902a3247d1a4caa492b225da0aed",
             "command": [
               "java",
               "-Dloader.main=com.alisa.user.tools.AuthSchemaMigration",
