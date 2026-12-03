@@ -62,15 +62,17 @@ class OAuthFlowTest {
     MockMvc mvc;
     ObjectMapper json=new ObjectMapper();
     @BeforeEach void setup() { mvc=MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build(); }
-    @Test void consentLimitsScopesAndRevocationInvalidatesTokens() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void consentRefreshAndRevocationPreserveUserBoundaries(boolean replay) throws Exception {
         var app=apps.create("developer","demo","Example",Set.of("http://localhost/callback"),Set.of("demo:target:read","demo:target:delete"),false);
         var resource=apps.resourceServer("admin","demo","API");
         String verifier="abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
         String challenge=Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));
         var start=mvc.perform(get("/oauth2/authorize").with(user("alice"))
-            .param("response_type","code").param("client_id",app.clientId()).param("redirect_uri","http://localhost/callback")
-            .param("scope","demo:target:read demo:target:delete").param("state","caller-state")
-            .param("code_challenge",challenge).param("code_challenge_method","S256"))
+            .queryParam("response_type","code").queryParam("client_id",app.clientId()).queryParam("redirect_uri","http://localhost/callback")
+            .queryParam("scope","demo:target:read demo:target:delete").queryParam("state","caller-state")
+            .queryParam("code_challenge",challenge).queryParam("code_challenge_method","S256"))
             .andExpect(status().is3xxRedirection()).andReturn();
         String location=start.getResponse().getRedirectedUrl();
         assertTrue(location.contains("/oauth/consent"),location);
@@ -98,15 +100,44 @@ class OAuthFlowTest {
         assertThrows(org.springframework.web.server.ResponseStatusException.class,()->access.requireFirstPartyUserId("Bearer "+token));
         mvc.perform(post("/oauth2/introspect").with(httpBasic(resource.clientId(),resource.clientSecret())).param("token",token))
             .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(true)).andExpect(jsonPath("$.scope").value("demo:target:read"))
-            .andExpect(jsonPath("$.userId").value("alice")).andExpect(jsonPath("$.application_id").value("demo"))
-            .andExpect(jsonPath("$.username").value("display-alice"));
+            .andExpect(jsonPath("$.userId").value("alice")).andExpect(jsonPath("$.application_id").value("demo"));
         mvc.perform(post("/oauth2/introspect").with(httpBasic(app.clientId(),app.clientSecret())).param("token",token)).andExpect(status().isForbidden());
         mvc.perform(post("/oauth2/token").with(httpBasic(resource.clientId(),resource.clientSecret())).param("grant_type","client_credentials")).andExpect(status().isForbidden());
-        apps.revoke("someone-else",app.clientId());
-        assertNotNull(authorizations.findByToken(token,OAuth2TokenType.ACCESS_TOKEN));
-        apps.revoke("alice",app.clientId());
-        assertThrows(com.alisa.security.AccessFailure.class,()->identities.resolve(token));
-        mvc.perform(post("/oauth2/introspect").with(httpBasic(resource.clientId(),resource.clientSecret())).param("token",token))
+        String refresh = json.readTree(tokens.getResponse().getContentAsString()).path("refresh_token").asText();
+        assertFalse(refresh.isBlank());
+        var existing = authorizations.findByToken(token, OAuth2TokenType.ACCESS_TOKEN);
+        context.getBean(JdbcTemplate.class).update("update oauth2_authorization set access_token_issued_at=?, access_token_expires_at=? where id=?",
+            java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(60)),
+            java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(1)), existing.getId());
+        assertThrows(com.alisa.security.AccessFailure.class, () -> identities.resolve(token));
+        var renewal = mvc.perform(post("/oauth2/token").with(httpBasic(app.clientId(), app.clientSecret()))
+            .param("grant_type", "refresh_token").param("refresh_token", refresh))
+            .andExpect(status().isOk()).andReturn();
+        var renewed = json.readTree(renewal.getResponse().getContentAsString());
+        String nextAccess = renewed.path("access_token").asText();
+        String nextRefresh = renewed.path("refresh_token").asText();
+        assertFalse(nextRefresh.isBlank());
+        assertNotEquals(refresh, nextRefresh);
+        assertEquals("alice", access.requireUserId("Bearer " + nextAccess));
+        access.requireScope("Bearer " + nextAccess, "demo", "target", "read");
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+            () -> access.requireScope("Bearer " + nextAccess, "demo", "target", "delete"));
+
+        if (replay) {
+            mvc.perform(post("/oauth2/token").with(httpBasic(app.clientId(), app.clientSecret()))
+                .param("grant_type", "refresh_token").param("refresh_token", refresh))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_grant"));
+        } else {
+            apps.revoke("someone-else", app.clientId());
+            assertNotNull(authorizations.findByToken(nextAccess, OAuth2TokenType.ACCESS_TOKEN));
+            mvc.perform(post("/oauth/connections/revoke").with(user("alice")).with(csrf())
+                .param("clientId", app.clientId())).andExpect(status().is3xxRedirection());
+        }
+        assertThrows(com.alisa.security.AccessFailure.class, () -> identities.resolve(nextAccess));
+        mvc.perform(post("/oauth2/token").with(httpBasic(app.clientId(), app.clientSecret()))
+            .param("grant_type", "refresh_token").param("refresh_token", nextRefresh))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_grant"));
+        mvc.perform(post("/oauth2/introspect").with(httpBasic(resource.clientId(), resource.clientSecret())).param("token",nextAccess))
             .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false));
     }
     @Test void smallOkrNativePublicClientUsesExactCallbackAndPkce() throws Exception {

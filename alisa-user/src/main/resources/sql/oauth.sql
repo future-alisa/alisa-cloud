@@ -65,3 +65,11 @@ CREATE TABLE alisa_oauth_application (
  enabled boolean NOT NULL DEFAULT true
 );
 
+
+CREATE TABLE alisa_oauth_refresh_history (
+    token_hash varchar(64) PRIMARY KEY,
+    authorization_id varchar(100) NOT NULL,
+    registered_client_id varchar(100) NOT NULL,
+    expires_at timestamp NOT NULL
+);
+CREATE INDEX idx_oauth_refresh_history_expiry ON alisa_oauth_refresh_history(expires_at);

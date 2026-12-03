@@ -30,6 +30,7 @@ export interface Client {
   enabled: boolean;
   requestedScopes: string[];
   redirectUris?: string[];
+  supportsRefreshToken?: boolean;
   scopes: string[];
 }
 export interface Credentials {

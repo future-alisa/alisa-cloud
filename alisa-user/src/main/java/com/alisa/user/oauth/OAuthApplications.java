@@ -17,7 +17,7 @@ public class OAuthApplications implements RegisteredClientRepository {
     private com.alisa.user.tenant.TenantDirectory tenants;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     public void setTenants(com.alisa.user.tenant.TenantDirectory value) {tenants=value;}
-    public record TenantClient(String clientId,String ownerId,String name,String kind,String approval,boolean enabled,Set<String> requestedScopes,Set<String> scopes,String applicationId,Set<String> redirectUris) {}
+    public record TenantClient(String clientId,String ownerId,String name,String kind,String approval,boolean enabled,Set<String> requestedScopes,Set<String> scopes,String applicationId,Set<String> redirectUris,boolean supportsRefreshToken) {}
     public record TenantInfo(String tenantId,String kind,String approval) {}
     public TenantInfo tenantInfo(String clientId) {
         if(tenants==null) return new TenantInfo("","application","APPROVED");
@@ -150,7 +150,8 @@ public class OAuthApplications implements RegisteredClientRepository {
             (r,n)->{
                 var client=clients.findById(r.getString(8));
                 return new TenantClient(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getBoolean(6),
-                    scopeSet(r.getString(7)),client.getScopes(),r.getString(9),client.getRedirectUris());
+                    scopeSet(r.getString(7)),client.getScopes(),r.getString(9),client.getRedirectUris(),
+                    client.getAuthorizationGrantTypes().contains(AuthorizationGrantType.REFRESH_TOKEN));
             },tenant,admin,actor);
     }
 

@@ -327,6 +327,29 @@ export default function ApplicationsPage() {
               <Id value={details.ownerId} />
             </div>
           </div>
+          <div className="detail-grid">
+            <div>
+              <label>操作身份</label>
+              <strong>{details.kind === "machine" ? "应用自身" :
+                details.kind === "resource" ? "资源服务器，仅用于验证 token" : "同意授权的用户"}</strong>
+            </div>
+            <div>
+              <label>令牌续期</label>
+              <strong>{details.kind === "machine" ? "使用应用凭据重新取 token" :
+                details.kind === "resource" ? "不签发访问 token" :
+                details.supportsRefreshToken ? "支持刷新令牌，由客户端自动续期" : "到期后重新授权"}</strong>
+            </div>
+          </div>
+          {details.kind === "application" && (
+            <p className="muted">用户可在「已授权应用」撤销自己的授权。停用应用会撤销该应用的全部授权。</p>
+          )}
+          {details.kind !== "resource" && (
+            <div>
+              <h3 className="form-section-title">已批准的权限</h3>
+              <p>{details.approval === "APPROVED" && details.scopes.length
+                ? details.scopes.join(" · ") : "暂无已批准权限"}</p>
+            </div>
+          )}
           <h3 className="form-section-title">请求的功能</h3>
           <div className="scope-chips">
             {details.requestedScopes.length ? (
@@ -648,8 +671,8 @@ function CreateClientDialog({
                 }}
               >
                 <Bot size={22} />
-                <strong>后台应用</strong>
-                <small>无需用户登录，由管理员授权</small>
+                <strong>应用独立访问</strong>
+                <small>以应用自身身份运行，由管理员批准权限</small>
               </button>
             </div>
             {!machine && (
@@ -676,6 +699,9 @@ function CreateClientDialog({
                   />
                   公开客户端（浏览器或移动端应用，不使用密钥）
                 </label>
+                <small>{publicClient
+                  ? "公开客户端的访问令牌到期后需要重新授权。"
+                  : "机密客户端可在服务端保存密钥和刷新令牌，支持用户授权后自动续期。"}</small>
               </>
             )}
             <ScopePicker
