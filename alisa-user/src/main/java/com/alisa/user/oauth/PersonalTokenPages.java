@@ -29,7 +29,7 @@ final class PersonalTokenPages {
 
     @GetMapping(TOKENS)
     ResponseEntity<String> list(Principal user, HttpServletRequest request, @RequestParam(required = false) String error) {
-        var html = new StringBuilder("<nav><a href='security'>账号安全</a></nav>");
+        var html = new StringBuilder(settingsNav(request, TOKENS));
         if (error != null) html.append("<p role='alert'>身份验证失败，请检查密码和动态验证码。</p>");
         if (tokens.enabled()) {
             html.append("<p>每枚令牌用于一个应用，只能访问已选择且当前账号有权访问的功能。</p>");
@@ -47,13 +47,11 @@ final class PersonalTokenPages {
                 }
                 selection.append("</select></label>");
             }
-            if (tokens.tenantMode() && tenants.isEmpty()) {
-                html.append("<p>加入可用租户后即可创建个人令牌。</p>");
-            } else {
+            if (!tokens.tenantMode() || !tenants.isEmpty()) {
                 LocalDate today = LocalDate.now(ZoneOffset.UTC);
                 String code = totp.enabled(user.getName()) ? CODE : "";
                 tokens.applications().forEach((app, scopes) -> {
-                    html.append("<section><h2>").append(escape(app)).append("</h2>");
+                    html.append("<details class='token-create'><summary>为 ").append(escape(app)).append(" 创建令牌</summary>");
                     var fields = new StringBuilder("<input type='hidden' name='app' value='").append(escape(app))
                         .append("'><label>令牌名称<input name='name' maxlength='100' required></label>")
                         .append("<label>到期日期（UTC 00:00）<input type='date' name='expiresOn' required min='")
@@ -64,7 +62,7 @@ final class PersonalTokenPages {
                         .append(escape(scope)).append("'>").append(escape(label)).append(" <code>")
                         .append(escape(scope)).append("</code></label>"));
                     html.append(form(request, TOKENS, fields.append("</fieldset>").append(PASSWORD).append(code).toString(),
-                        "生成令牌")).append("</section>");
+                        "生成令牌")).append("</details>");
                 });
             }
         } else {
@@ -75,9 +73,10 @@ final class PersonalTokenPages {
         var entries = tokens.list(user.getName());
         if (entries.isEmpty()) html.append("<p>暂无个人访问令牌。</p>");
         for (var entry : entries) {
-            html.append("<section><h3>").append(escape(entry.name())).append("</h3><p>")
+            String status = entry.revoked() ? "已撤销" : entry.active() ? "有效期内" : "已过期";
+            html.append("<section><header><h3>").append(escape(entry.name())).append("</h3><span class='badge")
+                .append(entry.active() ? " active" : "").append("'>").append(status).append("</span></header><p>")
                 .append(escape(entry.app())).append(entry.tenant().isBlank() ? "" : " · " + escape(entry.tenant()))
-                .append(" · ").append(entry.revoked() ? "已撤销" : entry.active() ? "有效期内" : "已过期")
                 .append("</p><p>到期时间 ").append(Instant.ofEpochSecond(entry.expiresAt()))
                 .append("</p><code>").append(escape(String.join(" ", entry.scopes()))).append("</code>");
             if (!entry.revoked()) {
@@ -106,8 +105,8 @@ final class PersonalTokenPages {
             return page(HttpStatus.BAD_REQUEST, "无法创建个人访问令牌", "<p>" + escape(exception.getReason())
                 + "</p><p><a href='" + path(request, TOKENS) + "'>返回令牌设置</a></p>");
         }
-        return page("个人访问令牌已生成", "<p>请现在复制令牌。离开此页后无法再次查看明文。</p><code id='personal-token'>"
-            + escape(token) + "</code><p><a href='" + path(request, TOKENS) + "'>返回令牌列表</a></p>");
+        return page("个人访问令牌已生成", "<section><p>请现在复制令牌。离开此页后无法再次查看明文。</p><code id='personal-token'>"
+            + escape(token) + "</code><p><a href='" + path(request, TOKENS) + "'>返回令牌列表</a></p></section>");
     }
 
     @PostMapping(TOKENS + "/{id}/revoke")

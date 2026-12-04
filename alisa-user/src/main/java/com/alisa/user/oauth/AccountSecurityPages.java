@@ -49,28 +49,28 @@ final class AccountSecurityPages {
     @GetMapping(SECURITY)
     ResponseEntity<String> security(Principal user, HttpServletRequest request,
             @RequestParam(required = false) String error) throws IOException {
-        String message = "<nav><a href='" + path(request, PersonalTokenPages.TOKENS) + "'>个人访问令牌</a></nav>"
+        String message = settingsNav(request, SECURITY)
             + (error == null ? "" : "<p role='alert'>验证失败，请检查密码或使用新的动态验证码后重试。</p>");
         if (totp.enabled(user.getName())) {
-            return page("账号安全", message + "<h2>两步验证已启用</h2><p>关闭时需要验证密码和动态验证码。请等待身份验证器生成新的验证码再使用。</p>"
-                + form(request, SECURITY + "/disable", PASSWORD + CODE, "关闭两步验证"));
+            return page("账号安全", message + "<section><header><h2>两步验证</h2><span class='badge active'>已启用</span></header><p>关闭时需要验证密码和动态验证码。请等待身份验证器生成新的验证码再使用。</p>"
+                + form(request, SECURITY + "/disable", PASSWORD + CODE, "关闭两步验证") + "</section>");
         }
         if (!totp.enrollmentAvailable()) {
-            return page("账号安全", message + "<h2>两步验证</h2><p>当前环境尚未开放绑定。</p>");
+            return page("账号安全", message + "<section><h2>两步验证</h2><p>当前环境尚未开放绑定。</p></section>");
         }
         Setup setup = setup(request, user);
         if (setup == null) {
-            return page("账号安全", message + "<h2>两步验证</h2><p>验证密码后即可绑定身份验证器。</p>"
-                + form(request, SECURITY + "/start", PASSWORD, "开始绑定"));
+            return page("账号安全", message + "<section><header><h2>两步验证</h2><span class='badge'>未启用</span></header><p>验证 Alisa 账号密码后即可绑定身份验证器。</p>"
+                + form(request, SECURITY + "/start", PASSWORD, "开始绑定") + "</section>");
         }
         String secret = AccountTotp.base32(setup.secret());
         String label = "Alisa:" + UriUtils.encode(setup.username(), UTF_8);
         String uri = "otpauth://totp/" + label + "?secret=" + secret + "&issuer=Alisa&digits=6&period=30";
-        return page("账号安全", message + "<h2>绑定身份验证器</h2>"
+        return page("账号安全", message + "<section><h2>绑定身份验证器</h2>"
             + "<p>打开 Microsoft Authenticator，添加「其他账户」，扫描下方二维码。</p>"
             + "<img width='240' height='240' alt='Alisa 两步验证绑定二维码' src='data:image/png;base64,"
-            + qr(uri) + "'><p>也可手动输入密钥 <code>" + secret + "</code></p>"
-            + form(request, SECURITY + "/enable", CODE, "启用两步验证"));
+            + qr(uri) + "'><details class='setup-key'><summary>手动输入密钥</summary><code>" + secret + "</code></details>"
+            + form(request, SECURITY + "/enable", CODE, "启用两步验证") + "</section>");
     }
 
     @PostMapping(SECURITY + "/start")
@@ -147,6 +147,18 @@ final class AccountSecurityPages {
         return Base64.getEncoder().encodeToString(output.toByteArray());
     }
 
+    static String settingsNav(HttpServletRequest request, String current) {
+        String home = "/admin/auth".equals(request.getContextPath()) ? "/admin/" : path(request, "/oauth/apps");
+        return "<nav aria-label='账号设置'><a href='" + home + "'>返回管理台</a>"
+            + settingsLink(request, current, SECURITY, "账号安全")
+            + settingsLink(request, current, PersonalTokenPages.TOKENS, "个人访问令牌") + "</nav>";
+    }
+
+    private static String settingsLink(HttpServletRequest request, String current, String route, String label) {
+        return "<a href='" + path(request, route) + "'" + (current.equals(route) ? " aria-current='page'" : "")
+            + ">" + label + "</a>";
+    }
+
     static ResponseEntity<String> page(String title, String content) {
         return page(HttpStatus.OK, title, content);
     }
@@ -159,10 +171,38 @@ final class AccountSecurityPages {
                 <!doctype html><html lang='zh-CN'><meta charset='utf-8'>
                 <meta name='viewport' content='width=device-width,initial-scale=1'>
                 <title>%s</title><style>
-                body{font:16px system-ui;max-width:42rem;margin:3rem auto;padding:0 1rem;color:#243346}
-                label{display:block;margin:1rem 0}input{display:block;margin-top:.25rem;max-width:95%%}
-                input[type='checkbox']{display:inline;margin:0 .5rem 0 0}input,button{font:inherit;padding:.5rem}code{overflow-wrap:anywhere}
-                </style><main><h1>%s</h1>%s</main></html>
-                """.formatted(title, title, content));
+                *{box-sizing:border-box}
+                body{font:15px/1.6 system-ui,sans-serif;margin:0;padding:36px 20px;background:#f4f7fc;color:#202d44}
+                main{max-width:760px;margin:auto}
+                .brand{display:flex;align-items:center;gap:10px;font-size:24px;font-weight:750;margin-bottom:24px}
+                .brand span{display:grid;place-items:center;width:34px;height:36px;border-radius:10px;background:#4358d8;color:white;font-size:19px}
+                h1{font-size:30px;letter-spacing:-.03em;margin:0 0 18px}h2,h3{line-height:1.3;margin:0}
+                h2{font-size:19px}h3{font-size:16px}p{margin:10px 0;color:#4d607a}
+                nav{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 20px;border-bottom:1px solid #dce4f1;padding-bottom:10px}
+                a{color:#354bc4}nav a{padding:6px 10px;border-radius:8px;text-decoration:none}
+                nav a[aria-current='page']{background:#e5eaff;color:#293cb1;font-weight:650}
+                section,.token-create{background:white;border:1px solid #dce4f1;border-radius:15px;padding:22px;margin:14px 0}
+                section header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+                .badge{font-size:13px;background:#eff2f8;color:#465775;border-radius:999px;padding:3px 10px;white-space:nowrap}
+                .badge.active{background:#e2f5ed;color:#17634c}
+                label{display:block;margin:13px 0;font-weight:550}
+                input,select,button{font:inherit;border-radius:8px}
+                input:not([type='checkbox']),select{display:block;width:min(100%%,25rem);margin-top:5px;padding:8px 10px;border:1px solid #aab8cc;background:white;color:inherit}
+                input[type='checkbox']{margin-right:.55em;accent-color:#4358d8}
+                button{border:1px solid transparent;background:#4358d8;color:white;font-weight:650;padding:8px 14px;cursor:pointer}
+                button:hover{background:#3348c4}
+                form[action$='/disable'] button,form[action$='/revoke'] button{background:white;color:#9c273e;border-color:#dca8b2}
+                form[action$='/disable'] button:hover,form[action$='/revoke'] button:hover{background:#fff0f3}
+                fieldset{margin:16px 0;padding:0 14px;border:1px solid #dce4f1;border-radius:10px}
+                legend{font-weight:650;padding:0 5px}summary{cursor:pointer;font-weight:650}
+                img{display:block;max-width:100%%;height:auto;border:1px solid #dce4f1;border-radius:12px;margin:14px 0}
+                code{overflow-wrap:anywhere;color:#2e438d;background:#eef2fb;border-radius:5px;padding:2px 5px}
+                #personal-token{display:block;padding:12px;user-select:all}
+                .setup-key{margin:10px 0}.setup-key code{display:inline-block;margin-top:8px}
+                [role='alert']{padding:10px 14px;border-radius:8px;color:#942e44;background:#ffedf0}
+                :focus-visible{outline:3px solid #5267e8;outline-offset:3px}
+                @media(max-width:480px){body{padding:22px 14px}section,.token-create{padding:16px}}
+                </style><main>%s<h1>%s</h1>%s</main></html>
+                """.formatted(title, OAuthAccountPage.BRAND, title, content));
     }
 }

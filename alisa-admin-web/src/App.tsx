@@ -316,6 +316,11 @@ function Layout() {
                   if (menu) menu.open = false;
                   setChangingPassword(true);
                 }}><KeyRound size={15} />修改密码</Button>
+                {sharedSignInUrl && (
+                  <a className="button ghost" href={import.meta.env.BASE_URL + "auth/oauth/account/security"}>
+                    <ShieldCheck size={15} />账号安全
+                  </a>
+                )}
                 <Button variant="ghost" onClick={logout}><LogOut size={15} />退出登录</Button>
               </div>
             </details>
