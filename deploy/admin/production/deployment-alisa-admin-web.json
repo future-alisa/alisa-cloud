@@ -41,7 +41,7 @@
         "containers": [
           {
             "name": "web",
-            "image": "registry.kind.internal:5000/alisa-admin-web@sha256:a276232cdd5caee11c40bc95ebae9f399c8094ebab982245d3b2c3c7ac14aba4",
+            "image": "registry.kind.internal:5000/alisa-admin-web@sha256:2c995b19d752135958e5bb990e7315cbca883eb7524f06f7677846689c1dcc84",
             "ports": [
               {
                 "name": "http",
