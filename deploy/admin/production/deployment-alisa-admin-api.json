@@ -44,7 +44,7 @@
         "containers": [
           {
             "name": "api",
-            "image": "registry.kind.internal:5000/alisa-admin-api@sha256:d130144f4ac05a58d12694335f79f8f0e44cbdd0a92d4794f202480254b1bc3e",
+            "image": "registry.kind.internal:5000/alisa-admin-api@sha256:f62f99d951ec0cc752f13a33f762a82b55a90dcd16adf6500b483d8475894036",
             "ports": [
               {
                 "name": "http",
