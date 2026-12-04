@@ -72,7 +72,7 @@ public class OAuthConfiguration {
     public static class Enabled {
         @Bean PersonalTokens personalTokens(JdbcTemplate jdbc, OAuthProperties properties,
                 @org.springframework.beans.factory.annotation.Value("${alisa.oauth.personal-tokens.enabled:false}") boolean enabled,
-                @org.springframework.beans.factory.annotation.Value("${alisa.oauth.personal-tokens.max-days:90}") int maxDays) {
+                @org.springframework.beans.factory.annotation.Value("${alisa.oauth.personal-tokens.max-days:365}") int maxDays) {
             return new PersonalTokens(jdbc, properties, enabled, maxDays);
         }
 

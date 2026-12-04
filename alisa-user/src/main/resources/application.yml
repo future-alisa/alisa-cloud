@@ -51,7 +51,7 @@ alisa:
       encryption-key: ${OAUTH_TOTP_ENCRYPTION_KEY:}
     personal-tokens:
       enabled: ${OAUTH_PERSONAL_TOKENS_ENABLED:false}
-      max-days: ${OAUTH_PERSONAL_TOKENS_MAX_DAYS:90}
+      max-days: ${OAUTH_PERSONAL_TOKENS_MAX_DAYS:365}
   authorization:
     enabled: ${AUTHORIZATION_ENABLED:false}
   user:

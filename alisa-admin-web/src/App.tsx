@@ -136,7 +136,7 @@ function Login() {
           <div className="eyebrow">WELCOME BACK</div>
           <h2>登录管理控制台</h2>
           <p>使用你的 Alisa 账号继续。</p>
-          {sharedSignInUrl && <a className="button primary" href={sharedSignInUrl}
+          {sharedSignInUrl ? <a className="button primary" href={sharedSignInUrl}
             onClick={() => {
               if (pathname === "/tenants" && readInvitation(hash)) {
                 sessionStorage.setItem(pendingInvitationKey, hash);
@@ -144,46 +144,47 @@ function Login() {
               sessionStorage.removeItem("alisa.admin.signed-out");
             }}>
             使用 Alisa 账号继续
-          </a>}
-          <form onSubmit={submit}>
-            <label>
-              账号
-              <input
-                autoFocus
-                required
-                autoComplete="username"
-                placeholder="输入用户名"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-              />
-            </label>
-            <label>
-              密码
-              <input
-                required
-                type="password"
-                autoComplete="current-password"
-                placeholder="输入密码"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-            <label>
-              动态验证码（启用两步验证时填写）
-              <input
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                value={totpCode}
-                onChange={(e) => setTotpCode(e.target.value)}
-              />
-            </label>
-            <Alert>{error}</Alert>
-            <Button type="submit" variant="primary" loading={pending}>
-              登录控制台 <ArrowRight size={17} />
-            </Button>
-          </form>
+          </a> : (
+            <form onSubmit={submit}>
+              <label>
+                账号
+                <input
+                  autoFocus
+                  required
+                  autoComplete="username"
+                  placeholder="输入用户名"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                />
+              </label>
+              <label>
+                密码
+                <input
+                  required
+                  type="password"
+                  autoComplete="current-password"
+                  placeholder="输入密码"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>
+              <label>
+                动态验证码（启用两步验证时填写）
+                <input
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value)}
+                />
+              </label>
+              <Alert>{error}</Alert>
+              <Button type="submit" variant="primary" loading={pending}>
+                登录控制台 <ArrowRight size={17} />
+              </Button>
+            </form>
+          )}
           <Link to="/reset-password">忘记密码？</Link>
           <div className="login-footnote">
             <ShieldCheck size={16} />

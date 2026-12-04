@@ -213,7 +213,9 @@ class OAuthFlowTest {
         assertThrows(org.springframework.web.server.ResponseStatusException.class,
             () -> tokens.create("expiring-user", "CLI", "demo", "", Set.of("other:target:read"), today.plusDays(1)));
         assertThrows(org.springframework.web.server.ResponseStatusException.class,
-            () -> tokens.create("expiring-user", "CLI", "demo", "", Set.of("demo:target:read"), today.plusDays(91)));
+            () -> tokens.create("expiring-user", "CLI", "demo", "", Set.of("demo:target:read"), today.plusDays(366)));
+        String annual = tokens.create("expiring-user", "Annual CLI", "demo", "", Set.of("demo:target:read"), today.plusDays(365));
+        assertEquals(today.plusDays(365).atStartOfDay(ZoneOffset.UTC).toEpochSecond(), tokens.require(annual).expiresAt());
         String token = tokens.create("expiring-user", "CLI", "demo", "", Set.of("demo:target:read"), today.plusDays(1));
         var entry = tokens.require(token);
         assertEquals(today.plusDays(1).atStartOfDay(ZoneOffset.UTC).toEpochSecond(), entry.expiresAt());
