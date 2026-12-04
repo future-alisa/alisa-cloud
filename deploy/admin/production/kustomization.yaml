@@ -3,7 +3,7 @@ kind: Kustomization
 resources:
   - persistentvolumeclaim-alisa-admin-auth-backups.json
   - configmap-alisa-admin-config.json
-  - alisa-admin-auth-schema-d130144f4ac0.json
+  - job-alisa-admin-auth-schema-d130144f4ac0.json
   - deployment-alisa-admin-api.json
   - service-alisa-admin-api.json
   - deployment-alisa-admin-web.json
