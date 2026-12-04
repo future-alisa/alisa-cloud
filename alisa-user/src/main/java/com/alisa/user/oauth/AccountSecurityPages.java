@@ -51,23 +51,24 @@ final class AccountSecurityPages {
             @RequestParam(required = false) String error) throws IOException {
         String message = settingsNav(request, SECURITY)
             + (error == null ? "" : "<p role='alert'>验证失败，请检查密码或使用新的动态验证码后重试。</p>");
+        String expanded = error == null ? "" : " open";
         if (totp.enabled(user.getName())) {
-            return page("账号安全", message + "<section><header><h2>两步验证</h2><span class='badge active'>已启用</span></header><p>关闭时需要验证密码和动态验证码。请等待身份验证器生成新的验证码再使用。</p>"
-                + form(request, SECURITY + "/disable", PASSWORD + CODE, "关闭两步验证") + "</section>");
+            return page("账号安全", message + "<section><header><h2>两步验证</h2><span class='badge active'>已启用</span></header><p>登录时，除了密码还需要输入身份验证器生成的验证码。</p><details class='management'" + expanded + "><summary>关闭两步验证</summary><p>输入密码和新的动态码确认。</p>"
+                + form(request, SECURITY + "/disable", PASSWORD + CODE, "确认关闭") + "</details></section>");
         }
         if (!totp.enrollmentAvailable()) {
             return page("账号安全", message + "<section><h2>两步验证</h2><p>当前环境尚未开放绑定。</p></section>");
         }
         Setup setup = setup(request, user);
         if (setup == null) {
-            return page("账号安全", message + "<section><header><h2>两步验证</h2><span class='badge'>未启用</span></header><p>验证 Alisa 账号密码后即可绑定身份验证器。</p>"
-                + form(request, SECURITY + "/start", PASSWORD, "开始绑定") + "</section>");
+            return page("账号安全", message + "<section><header><h2>两步验证</h2><span class='badge'>未启用</span></header><p>为登录增加一层保护。验证密码后，用身份验证器扫描二维码。</p><details class='management'" + expanded + "><summary class='action primary'>设置两步验证</summary>"
+                + form(request, SECURITY + "/start", PASSWORD, "继续绑定") + "</details></section>");
         }
         String secret = AccountTotp.base32(setup.secret());
         String label = "Alisa:" + UriUtils.encode(setup.username(), UTF_8);
         String uri = "otpauth://totp/" + label + "?secret=" + secret + "&issuer=Alisa&digits=6&period=30";
         return page("账号安全", message + "<section><h2>绑定身份验证器</h2>"
-            + "<p>打开 Microsoft Authenticator，添加「其他账户」，扫描下方二维码。</p>"
+            + "<p>在 Microsoft Authenticator 中选择「添加账户 → 其他账户」，扫描二维码后输入 App 显示的验证码。</p>"
             + "<img width='240' height='240' alt='Alisa 两步验证绑定二维码' src='data:image/png;base64,"
             + qr(uri) + "'><details class='setup-key'><summary>手动输入密钥</summary><code>" + secret + "</code></details>"
             + form(request, SECURITY + "/enable", CODE, "启用两步验证") + "</section>");
@@ -164,9 +165,16 @@ final class AccountSecurityPages {
     }
 
     static ResponseEntity<String> page(HttpStatus status, String title, String content) {
+        return page(status, title, content, null);
+    }
+
+    static ResponseEntity<String> page(HttpStatus status, String title, String content, String script) {
+        String nonce = script == null ? null : java.util.UUID.randomUUID().toString();
+        String scriptPolicy = nonce == null ? "" : "script-src 'nonce-" + nonce + "'; ";
+        String scriptTag = nonce == null ? "" : "<script nonce='" + nonce + "'>" + script + "</script>";
         return ResponseEntity.status(status).contentType(new MediaType("text", "html", UTF_8)).cacheControl(CacheControl.noStore())
             .header("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; "
-                + "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+                + scriptPolicy + "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
             .body("""
                 <!doctype html><html lang='zh-CN'><meta charset='utf-8'>
                 <meta name='viewport' content='width=device-width,initial-scale=1'>
@@ -181,13 +189,13 @@ final class AccountSecurityPages {
                 nav{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 20px;border-bottom:1px solid #dce4f1;padding-bottom:10px}
                 a{color:#354bc4}nav a{padding:6px 10px;border-radius:8px;text-decoration:none}
                 nav a[aria-current='page']{background:#e5eaff;color:#293cb1;font-weight:650}
-                section,.token-create{background:white;border:1px solid #dce4f1;border-radius:15px;padding:22px;margin:14px 0}
+                section{background:white;border:1px solid #dce4f1;border-radius:15px;padding:22px;margin:14px 0}
                 section header{display:flex;align-items:center;justify-content:space-between;gap:12px}
                 .badge{font-size:13px;background:#eff2f8;color:#465775;border-radius:999px;padding:3px 10px;white-space:nowrap}
                 .badge.active{background:#e2f5ed;color:#17634c}
                 label{display:block;margin:13px 0;font-weight:550}
                 input,select,button{font:inherit;border-radius:8px}
-                input:not([type='checkbox']),select{display:block;width:min(100%%,25rem);margin-top:5px;padding:8px 10px;border:1px solid #aab8cc;background:white;color:inherit}
+                input:not([type='checkbox']):not([type='hidden']),select{display:block;width:min(100%%,25rem);margin-top:5px;padding:8px 10px;border:1px solid #aab8cc;background:white;color:inherit}
                 input[type='checkbox']{margin-right:.55em;accent-color:#4358d8}
                 button{border:1px solid transparent;background:#4358d8;color:white;font-weight:650;padding:8px 14px;cursor:pointer}
                 button:hover{background:#3348c4}
@@ -197,12 +205,28 @@ final class AccountSecurityPages {
                 legend{font-weight:650;padding:0 5px}summary{cursor:pointer;font-weight:650}
                 img{display:block;max-width:100%%;height:auto;border:1px solid #dce4f1;border-radius:12px;margin:14px 0}
                 code{overflow-wrap:anywhere;color:#2e438d;background:#eef2fb;border-radius:5px;padding:2px 5px}
-                #personal-token{display:block;padding:12px;user-select:all}
+                input#personal-token{width:100%%;padding:12px;font-family:monospace}
+                #copy-status{padding-left:12px;color:#17634c}
+                .page-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+                .page-heading p{margin:5px 0 0}
+                .action{display:inline-block;padding:8px 13px;border-radius:8px;text-decoration:none}
+                .primary{background:#4358d8;color:white;font-weight:650;white-space:nowrap}
+                .management{margin-top:16px}.management summary:not(.primary){font-size:14px;color:#354bc4}
+                .management form{margin-top:12px}
+                form[action$='/disable'] button,form[action$='/revoke'] button{background:#a5273b}
+                .empty{text-align:center;padding:36px 16px;color:#4d607a}
+                .scopes{display:flex;flex-wrap:wrap;gap:6px}
+                fieldset{border:0;border-top:1px solid #dce4f1;padding:12px 0;margin:16px 0 0;min-width:0}
+                legend{padding-right:9px}small{font-weight:400;color:#4d607a}
+                .field-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+                .scope-option{display:flex;align-items:flex-start;border:1px solid #dce4f1;padding:10px 12px;border-radius:8px;gap:5px;margin:6px 0}
+                .scope-option input{margin-top:.38em}
+                @media(max-width:530px){.field-grid{grid-template-columns:1fr;gap:0}.page-heading{flex-wrap:wrap}}
                 .setup-key{margin:10px 0}.setup-key code{display:inline-block;margin-top:8px}
                 [role='alert']{padding:10px 14px;border-radius:8px;color:#942e44;background:#ffedf0}
                 :focus-visible{outline:3px solid #5267e8;outline-offset:3px}
-                @media(max-width:480px){body{padding:22px 14px}section,.token-create{padding:16px}}
-                </style><main>%s<h1>%s</h1>%s</main></html>
-                """.formatted(title, OAuthAccountPage.BRAND, title, content));
+                @media(max-width:480px){body{padding:22px 14px}section{padding:16px}}
+                </style><main>%s<h1>%s</h1>%s</main>%s</html>
+                """.formatted(title, OAuthAccountPage.BRAND, title, content, scriptTag));
     }
 }
