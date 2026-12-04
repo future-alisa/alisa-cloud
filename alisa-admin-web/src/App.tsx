@@ -1,3 +1,4 @@
+import AccountSettings from "./pages/AccountSettings";
 import { readInvitation } from "./invitationLink";
 import { sharedSignInUrl } from "./state";
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
@@ -287,7 +288,7 @@ function Layout() {
             </button>
             <span className="breadcrumb-root">工作台</span>
             <span className="breadcrumb-slash">/</span>
-            <strong>{location.pathname === "/settings" ? "租户设置" : current.label}</strong>
+            <strong>{location.pathname.startsWith("/account/security") ? "账号安全" : location.pathname === "/settings" ? "租户设置" : current.label}</strong>
           </div>
           <div className="topbar-right">
             {current.to !== "/organizations" && current.to !== "/portal-services" && <>
@@ -316,11 +317,10 @@ function Layout() {
                   if (menu) menu.open = false;
                   setChangingPassword(true);
                 }}><KeyRound size={15} />修改密码</Button>
-                {sharedSignInUrl && (
-                  <a className="button ghost" href={import.meta.env.BASE_URL + "auth/oauth/account/security"}>
-                    <ShieldCheck size={15} />账号安全
-                  </a>
-                )}
+                <Link className="button ghost" to="/account/security" onClick={event => {
+                  const menu = event.currentTarget.closest("details");
+                  if (menu) menu.open = false;
+                }}><ShieldCheck size={15} />账号安全</Link>
                 <Button variant="ghost" onClick={logout}><LogOut size={15} />退出登录</Button>
               </div>
             </details>
@@ -329,6 +329,7 @@ function Layout() {
         <main className="main-content">
           <Routes>
             <Route path="/" element={<Overview key={selectedId} />} />
+            <Route path="/account/security/*" element={<AccountSettings />} />
             <Route path="/portal-services" element={<PortalServices />} />
             <Route path="/organizations" element={<Organizations />} />
             <Route path="/tenants" element={<TenantsPage />} />

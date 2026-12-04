@@ -69,7 +69,8 @@ class OAuthFlowTest {
                     if (!"test-password".equals(input.values().get("password"))) {
                         throw new com.alisa.identity.AuthenticationRejectedException();
                     }
-                    return new com.alisa.identity.VerifiedIdentity("urn:alisa:local", input.values().get("username"));
+                    String username = input.values().get("username");
+                    return new com.alisa.identity.VerifiedIdentity("urn:alisa:local", username.replaceFirst("^display-", ""));
                 }
             }));
         }
@@ -82,6 +83,43 @@ class OAuthFlowTest {
     MockMvc mvc;
     ObjectMapper json=new ObjectMapper();
     @BeforeEach void setup() { mvc=MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build(); }
+    @Test void accountSettingsUsesFirstPartyBearerWithoutAnOAuthBrowserSession() throws Exception {
+        var jwt = new com.alisa.config.JwtProperties();
+        jwt.setSecret(Base64.getEncoder().encodeToString("test-key-only-01234567890123456789012345".getBytes(StandardCharsets.UTF_8)));
+        new com.alisa.util.JwtUtil().setJwtProperties(jwt);
+        var user = context.getBean(com.alisa.user.mapper.UserMapper.class).findUserByID("settings-test");
+        var sessions = context.getBean(com.alisa.user.service.AccessTokenService.class);
+        String token = sessions.issue(user);
+        String path = "/api/v1/user/account-settings";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).header("Authorization", "Bearer " + sessions.issue(user, Map.of("tenantId", "test-tenant"))))
+            .andExpect(status().isForbidden());
+        mvc.perform(get(path).header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.twoFactorEnabled").value(false))
+            .andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(post(path + "/totp/start").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content("{\"password\":\"test-password\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.ticket").isString())
+            .andExpect(header().string("Cache-Control", "no-store"));
+        var result = mvc.perform(post(path + "/tokens").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content(json.writeValueAsString(Map.of(
+                    "name", "Native CLI", "application", "demo", "password", "test-password",
+                    "scopes", Set.of("demo:target:read"), "expiresOn", LocalDate.now(ZoneOffset.UTC).plusDays(1).toString()))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.token").isString()).andReturn();
+        String pat = json.readTree(result.getResponse().getContentAsString()).get("token").asText();
+        mvc.perform(get(path).header("Authorization", "Bearer " + pat)).andExpect(status().isUnauthorized());
+    }
+
+    @Test void enrollmentTicketIsBoundToAccountAndAccountVersion() {
+        var totp = context.getBean(AccountTotp.class);
+        byte[] key = AccountTotp.newSecret();
+        String ticket = totp.enrollmentTicket("native-owner", "1", key);
+        String code = AccountTotp.codeAt(key, Instant.now().getEpochSecond() / 30);
+        assertFalse(totp.confirmEnrollment("someone-else", "1", ticket, code));
+        assertFalse(totp.confirmEnrollment("native-owner", "2", ticket, code));
+        assertTrue(totp.confirmEnrollment("native-owner", "1", ticket, code));
+    }
+
     @Test void accountTotpProtectsBrowserSessionAndRejectsReplay() throws Exception {
         String subject = "mfa-user";
         var totp = context.getBean(AccountTotp.class);

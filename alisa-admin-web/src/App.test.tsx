@@ -258,3 +258,27 @@ it("keeps all rules in the management dialog and presets the subject for new gra
   fireEvent.click(within(add).getByRole("button", { name: "取消" }));
   expect(screen.getByRole("dialog", { name: "管理资源授权" })).toBeVisible();
 });
+
+it("opens account security inside the signed-in console without another login", async () => {
+  sessionStorage.setItem("alisa.admin.session", JSON.stringify(session));
+  const fetcher = vi.fn((path: string) => {
+    if (path === "/api/v1/user/account-settings") return respond({
+      twoFactorEnabled: false, enrollmentAvailable: true, tokensEnabled: true, tenantMode: false,
+      applications: { demo: { "demo:target:read": "读取目标" } },
+      today: "2026-12-04", maxDays: 90, tenants: [], tokens: [],
+    });
+    return respond([]);
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<MemoryRouter><SessionProvider><App /></SessionProvider></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText("账号菜单，admin"));
+  fireEvent.click(screen.getByRole("link", { name: "账号安全" }));
+  expect(await screen.findByRole("heading", { name: "两步验证" })).toBeInTheDocument();
+  expect(fetcher).toHaveBeenCalledWith("/api/v1/user/account-settings", expect.objectContaining({
+    headers: expect.objectContaining({ Authorization: "Bearer " + jwt }),
+    credentials: "omit",
+  }));
+  fireEvent.click(screen.getByRole("link", { name: "个人访问令牌" }));
+  expect(screen.getByRole("heading", { name: "个人访问令牌" })).toBeInTheDocument();
+  expect(fetcher.mock.calls.some(([url]) => url.endsWith("/signin"))).toBe(false);
+});

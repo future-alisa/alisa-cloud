@@ -68,6 +68,31 @@ public final class AccountTotp {
         return result.toString();
     }
 
+    String enrollmentTicket(String subject, String version, byte[] secret) {
+        byte[] payload = ByteBuffer.allocate(Long.BYTES + secret.length)
+            .putLong(Instant.now().plusSeconds(600).getEpochSecond()).put(secret).array();
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(encrypt(enrollmentOwner(subject, version), payload));
+    }
+
+    boolean confirmEnrollment(String subject, String version, String ticket, String code) {
+        if (!enrollmentAvailable() || ticket == null || !ticket.matches("[A-Za-z0-9_-]{75}")) return false;
+        byte[] payload;
+        try {
+            payload = decrypt(enrollmentOwner(subject, version), Base64.getUrlDecoder().decode(ticket));
+        } catch (IllegalStateException | IllegalArgumentException invalidTicket) {
+            return false;
+        }
+        var buffer = ByteBuffer.wrap(payload);
+        if (buffer.getLong() <= Instant.now().getEpochSecond()) return false;
+        byte[] secret = new byte[20];
+        buffer.get(secret);
+        return enable(subject, secret, code);
+    }
+
+    private static String enrollmentOwner(String subject, String version) {
+        return "enrollment\0" + subject + "\0" + version;
+    }
+
     boolean enable(String subject, byte[] secret, String code) {
         long step = matchingStep(secret, code, currentStep());
         if (step < 0) return false;

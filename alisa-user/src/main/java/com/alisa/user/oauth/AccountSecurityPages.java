@@ -130,7 +130,7 @@ final class AccountSecurityPages {
             + "'>" + fields + "<button>" + button + "</button></form>";
     }
 
-    private static String qr(String uri) throws IOException {
+    static String qr(String uri) throws IOException {
         com.google.zxing.common.BitMatrix matrix;
         try {
             matrix = new QRCodeWriter().encode(uri, BarcodeFormat.QR_CODE, 240, 240);

@@ -2812,3 +2812,31 @@ th {
 .permission-rules li > .button:last-child {
   margin-inline-start: auto;
 }
+
+.account-settings{display:grid;grid-template-columns:185px minmax(0,1fr);gap:28px;max-width:1060px}
+.account-settings-nav{display:flex;flex-direction:column;gap:6px;align-self:start}
+.account-settings-nav a{display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:8px;color:#475973;text-decoration:none}
+.account-settings-nav a.active{background:#e8eeff;color:#304fc5;font-weight:650}
+.account-settings-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}
+.account-settings-heading h1{margin:0;font-size:26px}
+.account-settings-heading p{margin:6px 0 0;color:#64748b}
+.account-settings-list{padding:0;overflow:hidden}
+.account-setting-row{display:flex;align-items:center;gap:14px;padding:16px 18px}
+.account-setting-row + .account-setting-row{border-top:1px solid #e3eaf4}
+.account-setting-info{flex:1;min-width:0;overflow-wrap:anywhere}
+.account-setting-info small{display:block;color:#64748b;margin-top:4px}
+.account-setting-scopes{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.account-setting-scopes code,.account-setting-scope code{color:#334d8f;background:#eef3ff;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
+.account-state{border-radius:20px;background:#edf1f6;color:#43546e;padding:3px 9px;font-size:12px;white-space:nowrap}
+.account-state.protected{background:#e4f5ee;color:#136349}
+.account-settings-empty{padding:26px;text-align:center;color:#64748b}
+.account-settings-form{display:grid;gap:14px}
+.account-settings-form p{margin:0;color:#475973}
+.account-settings-form fieldset{border:1px solid #dce4ef;border-radius:8px;padding:10px;min-width:0}
+.account-settings-form label{display:grid;gap:5px}
+.account-setting-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.account-settings-form label.account-setting-scope{display:flex;align-items:center;gap:8px;padding:5px}
+.account-setting-scope input{width:auto}
+.account-settings-qr img{display:block;max-width:100%;height:auto;margin:12px 0;border:1px solid #dce4ef;border-radius:8px}
+.account-settings-actions{display:flex;gap:8px;justify-content:flex-end}
+@media(max-width:740px){.account-settings{grid-template-columns:1fr;gap:18px}.account-settings-nav{flex-direction:row;flex-wrap:wrap}.account-setting-fields{grid-template-columns:1fr}.account-settings-heading,.account-setting-row{flex-wrap:wrap}}

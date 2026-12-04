@@ -68,7 +68,7 @@ public class OAuthConfiguration {
     @Configuration(proxyBeanMethods=false)
     @ConditionalOnProperty(prefix="alisa.oauth",name="enabled",havingValue="true")
     @EnableConfigurationProperties(OAuthProperties.class)
-    @Import({AccountSecurityPages.class, PersonalTokenPages.class})
+    @Import({AccountSecurityPages.class, PersonalTokenPages.class, AdminAccountSettings.class})
     public static class Enabled {
         @Bean PersonalTokens personalTokens(JdbcTemplate jdbc, OAuthProperties properties,
                 @org.springframework.beans.factory.annotation.Value("${alisa.oauth.personal-tokens.enabled:false}") boolean enabled,
