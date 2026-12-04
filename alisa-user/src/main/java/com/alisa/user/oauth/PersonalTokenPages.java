@@ -102,7 +102,7 @@ final class PersonalTokenPages {
     private ResponseEntity<String> creationForm(Principal user, HttpServletRequest request, String app,
             String name, String tenant, String username, Set<String> selectedScopes, LocalDate expiresOn, String error) {
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
-        LocalDate date = expiresOn == null ? today.plusDays(Math.min(30, tokens.maxDays())) : expiresOn;
+        LocalDate date = expiresOn == null ? today.plusDays(Math.min(90, tokens.maxDays())) : expiresOn;
         var fields = new StringBuilder("<input type='hidden' name='app' value='").append(escape(app))
             .append("'><fieldset><legend>基本信息</legend><div class='field-grid'>")
             .append("<label>令牌名称<input name='name' maxlength='100' required placeholder='例如：本地 CLI' value='")

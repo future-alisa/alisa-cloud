@@ -82,6 +82,6 @@ OAuthFlowTest 使用 H2 和真实 Spring Security 过滤链验证授权码、部
 
 个人访问令牌由用户在「账号安全 → 个人访问令牌」（`/oauth/account/tokens`）创建，主要用于本人使用的脚本或 CLI。请求使用 `Authorization: Bearer alisa_pat_…`，由支持 OAuth Bearer token 的资源服务通过现有内省接口校验。同一个令牌只面向一个应用，启用多租户后还绑定一个租户。用户可选择应用目录中列出的 scope，请求仍受用户当前资源权限限制。
 
-已有 OAuth 数据库在升级前执行 [个人访问令牌迁移](alisa-user/src/main/resources/sql/oauth-personal-tokens.sql)。全新环境的 `oauth.sql` 已包含该表。设置 `OAUTH_PERSONAL_TOKENS_ENABLED=true` 开启，`OAUTH_PERSONAL_TOKENS_MAX_DAYS` 控制最长有效期，默认 90 天。到期日期按 UTC 当天 00:00 生效。令牌明文仅显示一次，可以在列表中撤销。关闭开关后，所有个人令牌暂时停止接受验证。
+已有 OAuth 数据库在升级前执行 [个人访问令牌迁移](alisa-user/src/main/resources/sql/oauth-personal-tokens.sql)。全新环境的 `oauth.sql` 已包含该表。设置 `OAUTH_PERSONAL_TOKENS_ENABLED=true` 开启，`OAUTH_PERSONAL_TOKENS_MAX_DAYS` 控制最长有效期，默认 365 天，创建时预选 90 天。到期日期按 UTC 当天 00:00 生效。令牌明文仅显示一次，可以在列表中撤销。关闭开关后，所有个人令牌暂时停止接受验证。
 
 第三方应用需使用 OAuth 授权码流程获得用户授权。个人访问令牌由用户自己创建，无 OAuth 客户端或刷新令牌。到期后可创建新的个人令牌。

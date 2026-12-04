@@ -188,7 +188,8 @@ function SettingsDialog({ action, data, close, refresh }: {
               <div className="account-setting-fields">
                 <label>令牌名称<input name="name" required maxLength={100} placeholder="例如：本地 CLI" /></label>
                 <label>到期日期（UTC）<input name="expiresOn" type="date" required min={daysAfter(data.today, 1)}
-                  max={daysAfter(data.today, data.maxDays)} defaultValue={daysAfter(data.today, Math.min(30, data.maxDays))} /></label>
+                  max={daysAfter(data.today, data.maxDays)} defaultValue={daysAfter(data.today, Math.min(90, data.maxDays))} />
+                  <small>最长 {data.maxDays} 天</small></label>
                 <label>应用<select value={application} onChange={event => setApplication(event.target.value)}>
                   {Object.keys(data.applications).map(app => <option key={app}>{app}</option>)}
                 </select></label>
