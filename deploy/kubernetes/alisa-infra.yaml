@@ -80,10 +80,10 @@ spec:
         app: alisa-user
     spec:
       imagePullSecrets:
-        - name: alisa-registry
+        - name: alisa-admin-registry-auth
       containers:
         - name: alisa-user
-          image: alisa-registry.cpolar.top/alisa-user:20261106-1
+          image: registry.kind.internal:5000/alisa-admin-api@sha256:d130144f4ac05a58d12694335f79f8f0e44cbdd0a92d4794f202480254b1bc3e
           ports:
             - name: http
               containerPort: 8084
@@ -98,6 +98,13 @@ spec:
                 name: alisa-portal-oauth-enablement
                 optional: true
           env:
+            - name: OAUTH_TOTP_ENFORCE_EXISTING
+              value: 'true'
+            - name: OAUTH_TOTP_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: alisa-account-totp
+                  key: OAUTH_TOTP_ENCRYPTION_KEY
             - name: SPRING_CONFIG_ADDITIONAL_LOCATION
               value: optional:file:/etc/alisa/portal-oauth.yaml
           volumeMounts:
