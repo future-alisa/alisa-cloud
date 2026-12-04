@@ -33,7 +33,8 @@ public class IdentityService {
             return login.signin("local", new IdentityCredentials("password", Map.of(
                     "username", request.getUsername() == null ? "" : request.getUsername(),
                     "email", request.getEmail() == null ? "" : request.getEmail(),
-                    "password", request.getPassword() == null ? "" : request.getPassword())));
+                    "password", request.getPassword() == null ? "" : request.getPassword(),
+                    "totpCode", request.getTotpCode() == null ? "" : request.getTotpCode())));
         } catch (AuthenticationRejectedException exception) {
             return "";
         }

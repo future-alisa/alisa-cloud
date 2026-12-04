@@ -45,6 +45,13 @@ alisa:
     enabled: ${OAUTH_ENABLED:false}
     issuer: ${OAUTH_ISSUER:}
     allow-loopback-redirects: ${OAUTH_ALLOW_LOOPBACK:false}
+    totp:
+      enforce-existing: ${OAUTH_TOTP_ENFORCE_EXISTING:false}
+      enabled: ${OAUTH_TOTP_ENABLED:false}
+      encryption-key: ${OAUTH_TOTP_ENCRYPTION_KEY:}
+    personal-tokens:
+      enabled: ${OAUTH_PERSONAL_TOKENS_ENABLED:false}
+      max-days: ${OAUTH_PERSONAL_TOKENS_MAX_DAYS:90}
   authorization:
     enabled: ${AUTHORIZATION_ENABLED:false}
   user:

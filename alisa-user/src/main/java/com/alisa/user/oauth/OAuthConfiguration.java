@@ -1,6 +1,5 @@
 package com.alisa.user.oauth;
 
-import com.alisa.identity.*;
 import com.alisa.user.provider.IdentityProviderRegistry;
 import com.alisa.security.*;
 import java.net.URI;
@@ -15,7 +14,6 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.*;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.User;
 import org.springframework.security.oauth2.core.*;
 import org.springframework.security.oauth2.server.authorization.*;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientAuthenticationToken;
@@ -40,19 +38,6 @@ public class OAuthConfiguration {
             .csrf(c->c.disable()).requestCache(c->c.disable()).sessionManagement(c->c.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(c->c.anyRequest().permitAll()).build();
     }
-    @Bean
-    AuthenticationProvider accountAuthentication(IdentityProviderRegistry providers, com.alisa.user.service.AccessTokenService tokens) {
-        return new AuthenticationProvider() {
-            public boolean supports(Class<?> type) { return UsernamePasswordAuthenticationToken.class.isAssignableFrom(type); }
-            public Authentication authenticate(Authentication input) {
-                try {
-                    var identity=providers.authenticate("local",new IdentityCredentials("password",Map.of("username",input.getName(),"password",input.getCredentials().toString())));
-                    var principal=User.withUsername(identity.subject()).password("").authorities("USER", tokens.browserVersionAuthority(identity.subject())).build();
-                    return UsernamePasswordAuthenticationToken.authenticated(principal,null,principal.getAuthorities());
-                } catch (AuthenticationRejectedException | org.springframework.web.server.ResponseStatusException exception) { throw new BadCredentialsException("Invalid credentials"); }
-            }
-        };
-    }
     @Bean @Order(99)
     SecurityFilterChain denyOther(HttpSecurity http) throws Exception {
         return http.authorizeHttpRequests(c->c.anyRequest().denyAll()).build();
@@ -72,10 +57,30 @@ public class OAuthConfiguration {
         }
     }
 
+    @Bean
+    @ConditionalOnExpression("'${alisa.oauth.enabled:false}' == 'true' or '${alisa.oauth.totp.enforce-existing:false}' == 'true'")
+    AccountTotp accountTotp(JdbcTemplate jdbc,
+                @org.springframework.beans.factory.annotation.Value("${alisa.oauth.totp.enabled:false}") boolean enrollmentEnabled,
+                @org.springframework.beans.factory.annotation.Value("${alisa.oauth.totp.encryption-key:}") String key) {
+        return new AccountTotp(jdbc, enrollmentEnabled, key);
+    }
+
     @Configuration(proxyBeanMethods=false)
     @ConditionalOnProperty(prefix="alisa.oauth",name="enabled",havingValue="true")
     @EnableConfigurationProperties(OAuthProperties.class)
+    @Import({AccountSecurityPages.class, PersonalTokenPages.class})
     public static class Enabled {
+        @Bean PersonalTokens personalTokens(JdbcTemplate jdbc, OAuthProperties properties,
+                @org.springframework.beans.factory.annotation.Value("${alisa.oauth.personal-tokens.enabled:false}") boolean enabled,
+                @org.springframework.beans.factory.annotation.Value("${alisa.oauth.personal-tokens.max-days:90}") int maxDays) {
+            return new PersonalTokens(jdbc, properties, enabled, maxDays);
+        }
+
+        @Bean AuthenticationProvider accountAuthentication(IdentityProviderRegistry providers, AccountTotp totp, com.alisa.user.service.AccessTokenService tokens) {
+            return new AccountBrowserAuthentication(providers, totp, tokens);
+        }
+
+
         @Bean OAuthApplications oauthApplications(JdbcTemplate jdbc, OAuthProperties props, com.alisa.authorization.AuthorizationEngine requiredAuthorizationEngine) { return new OAuthApplications(jdbc,props); }
         @Bean OAuth2AuthorizationService oauthAuthorizations(JdbcTemplate jdbc,OAuthApplications clients) { return new JdbcOAuth2AuthorizationService(jdbc,clients); }
         @Bean OAuth2AuthorizationConsentService oauthConsents(JdbcTemplate jdbc,OAuthApplications clients) {
@@ -112,8 +117,9 @@ public class OAuthConfiguration {
                 clients.audit(context.getRegisteredClient().getClientId(),machine?context.getRegisteredClient().getClientId():context.getPrincipal().getName(),"TOKEN_REQUEST_AUTHORIZED");
             };
         }
-        @Bean DelegatedIdentityResolver delegatedIdentityResolver(OAuth2AuthorizationService authorizations,OAuthApplications clients) {
+        @Bean DelegatedIdentityResolver delegatedIdentityResolver(OAuth2AuthorizationService authorizations,OAuthApplications clients, PersonalTokens personalTokens) {
             return token->{
+                if (PersonalTokens.matches(token)) return personalTokens.require(token).identity();
                 var authorization=authorizations.findByToken(token,OAuth2TokenType.ACCESS_TOKEN);
                 if(authorization==null || authorization.getAccessToken()==null || !authorization.getAccessToken().isActive()) throw new AccessFailure(401,"Inactive token");
                 var client=clients.findById(authorization.getRegisteredClientId());
@@ -128,7 +134,7 @@ public class OAuthConfiguration {
             };
         }
         @Bean @Order(1)
-        SecurityFilterChain protocol(HttpSecurity http, OAuthApplications clients, OAuth2AuthorizationService authorizations, com.alisa.user.service.AccessTokenService tokens, JdbcTemplate jdbc) throws Exception {
+        SecurityFilterChain protocol(HttpSecurity http, OAuthApplications clients, OAuth2AuthorizationService authorizations, com.alisa.user.service.AccessTokenService tokens, JdbcTemplate jdbc, PersonalTokens personalTokens, AuthorizationServerSettings settings) throws Exception {
             OAuth2AuthorizationServerConfiguration.applyDefaultSecurity(http);
             http.getConfigurer(OAuth2AuthorizationServerConfigurer.class).authorizationEndpoint(c->c.consentPage("/oauth/consent"))
                 .tokenEndpoint(c -> c.authenticationProviders(providers -> providers.replaceAll(provider ->
@@ -194,7 +200,15 @@ public class OAuthConfiguration {
                             response.setStatus(403); response.setContentType("application/json"); response.getWriter().write("{\"error\":\"unauthorized_client\"}"); return;
                         }
                         if(path.equals("/oauth2/introspect") && request.getParameter("token")!=null) {
-                            var token=authorizations.findByToken(request.getParameter("token"),OAuth2TokenType.ACCESS_TOKEN);
+                            String presented = request.getParameter("token");
+                            if (PersonalTokens.matches(presented)) {
+                                response.setContentType("application/json");
+                                response.setHeader("Cache-Control", "no-store");
+                                new com.fasterxml.jackson.databind.ObjectMapper().writeValue(response.getWriter(),
+                                    personalIntrospection(personalTokens, clients, id, presented, settings.getIssuer()));
+                                return;
+                            }
+                            var token=authorizations.findByToken(presented,OAuth2TokenType.ACCESS_TOKEN);
                             var origin=token==null?null:clients.findById(token.getRegisteredClientId());
                             var receiver=clients.tenantInfo(id);var sender=origin==null?null:clients.tenantInfo(origin.getClientId());
                             boolean tenantMismatch=receiver!=null && !receiver.tenantId().isBlank() && (sender==null || !receiver.tenantId().equals(sender.tenantId()));
@@ -234,6 +248,27 @@ public class OAuthConfiguration {
             return OAuthBrowserPaths.path(request, "/oauth/apps");
         }
 
+        private static Map<String, Object> personalIntrospection(PersonalTokens tokens, OAuthApplications clients,
+                String receiverId, String presented, String issuer) {
+            try {
+                var entry = tokens.require(presented);
+                var receiver = clients.tenantInfo(receiverId);
+                if (receiver != null && receiver.tenantId().equals(entry.tenant())
+                        && entry.app().equals(clients.applicationId(receiverId))) {
+                    return Map.ofEntries(
+                        Map.entry("active", true), Map.entry("token_type", "Bearer"),
+                        Map.entry("client_id", entry.clientId()), Map.entry("sub", entry.owner()),
+                        Map.entry("userId", entry.owner()), Map.entry("identity_type", "user"),
+                        Map.entry("application_id", entry.app()), Map.entry("aud", List.of(entry.app())),
+                        Map.entry("tenant_id", entry.tenant()), Map.entry("iss", issuer),
+                        Map.entry("scope", String.join(" ", entry.scopes())), Map.entry("exp", entry.expiresAt()));
+                }
+            } catch (AccessFailure ignored) {
+                // RFC 7662 uses the same inactive response for all unusable tokens.
+            }
+            return Map.of("active", false);
+        }
+
         @Bean @Order(2)
         SecurityFilterChain browser(HttpSecurity http,AuthenticationProvider accountAuthentication,
                 com.alisa.user.service.AccessTokenService tokens) throws Exception {
@@ -261,7 +296,9 @@ public class OAuthConfiguration {
                     } else response.sendError(403);
                 }))
                 .authorizeHttpRequests(c->c.requestMatchers("/login").permitAll().anyRequest().authenticated())
-                .formLogin(c->c.loginPage("/login").defaultSuccessUrl("/oauth/apps",false)).logout(c->c.logoutSuccessUrl("/login")).build();
+                .formLogin(c->c.loginPage("/login").loginProcessingUrl("/login")
+                    .authenticationDetailsSource(AccountBrowserAuthentication::details)
+                    .defaultSuccessUrl("/oauth/apps",false).failureHandler(AccountBrowserAuthentication::failure)).logout(c->c.logoutSuccessUrl("/login")).build();
         }
     }
 }

@@ -69,3 +69,19 @@ Authorization: Bearer ACCESS_TOKEN
 OAuthFlowTest 使用 H2 和真实 Spring Security 过滤链验证授权码、部分同意、PKCE、内省隔离、撤销、应用归属和 CSRF；没有连接线上数据库。部署后应补充真实 HTTPS、网关、MySQL、浏览器会话和实际业务数据的联调。
 
 本仓库 Boot 3.0.2 / Security 6.0.x 对应 SAS 1.0.4；沿用兼容依赖避免本次跨版本升级。面向公网生产前，应统一升级至仍受维护的 Spring 平台并做安全审计、登录限流、MFA 和密钥托管。当前登录页面接入已有本地身份提供者，外部身份提供者仍通过现有身份绑定 SPI 扩展，不会自动把 GitHub 等身份作为业务权限。
+
+## 账号两步验证
+
+已有 OAuth 数据库在升级前执行 [两步验证迁移](alisa-user/src/main/resources/sql/oauth-totp.sql)。全新环境的 `oauth.sql` 已包含该表。设置 `OAUTH_TOTP_ENABLED=true`，通过 `OAUTH_TOTP_ENCRYPTION_KEY` 为所有用户服务副本配置同一份 Base64 编码的 32 字节随机密钥。开关默认关闭，关闭后已有绑定继续生效并可由用户自行解绑，因此需要保留密钥和 OAuth 服务配置。更换密钥前须迁移已加密的数据。若同一账号数据库由多个服务签发登录令牌，须先在独立的旧版登录服务设置 `OAUTH_TOTP_ENFORCE_EXISTING=true` 并配置相同密钥，再允许账号绑定。
+
+登录后从 OAuth 页面进入「账号安全」（`/oauth/account/security`），验证密码，在 Microsoft Authenticator 中添加「其他账户」，扫码后输入动态码完成绑定。再次通过 OAuth 登录时，密码通过后会提示输入动态码。关闭两步验证需要当前密码和新的动态码。
+
+后台控制台和旧版登录 API 也校验已绑定账号的动态码，客户端可在登录请求中传入 `totpCode`（提供者登录 API 放在 `values` 内）。已签发的会话和令牌继续遵循原有效期。本功能暂未提供自助恢复码，绑定前请确保能够保留身份验证器的账户备份。
+
+## 个人访问令牌
+
+个人访问令牌由用户在「账号安全 → 个人访问令牌」（`/oauth/account/tokens`）创建，主要用于本人使用的脚本或 CLI。请求使用 `Authorization: Bearer alisa_pat_…`，由支持 OAuth Bearer token 的资源服务通过现有内省接口校验。同一个令牌只面向一个应用，启用多租户后还绑定一个租户。用户可选择应用目录中列出的 scope，请求仍受用户当前资源权限限制。
+
+已有 OAuth 数据库在升级前执行 [个人访问令牌迁移](alisa-user/src/main/resources/sql/oauth-personal-tokens.sql)。全新环境的 `oauth.sql` 已包含该表。设置 `OAUTH_PERSONAL_TOKENS_ENABLED=true` 开启，`OAUTH_PERSONAL_TOKENS_MAX_DAYS` 控制最长有效期，默认 90 天。到期日期按 UTC 当天 00:00 生效。令牌明文仅显示一次，可以在列表中撤销。关闭开关后，所有个人令牌暂时停止接受验证。
+
+第三方应用需使用 OAuth 授权码流程获得用户授权。个人访问令牌由用户自己创建，无 OAuth 客户端或刷新令牌。到期后可创建新的个人令牌。
