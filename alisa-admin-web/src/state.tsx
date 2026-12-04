@@ -84,10 +84,10 @@ function useSessionState() {
     };
   }, [checkingSession, saveSession]);
 
-  const login = async (username: string, password: string) => {
+  const login = async (username: string, password: string, totpCode?: string) => {
     const result = await createApi("", () => {})<Result<string>>(
       "/api/v1/user/signin",
-      { method: "POST", body: { username, password } }
+      { method: "POST", body: { username, password, totpCode: totpCode || undefined } }
     );
     if (result.code !== 200)
       throw new Error(result.message || "登录失败，请稍后重试");

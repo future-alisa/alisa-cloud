@@ -70,6 +70,7 @@ function Login() {
   const { login } = useSession();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [totpCode, setTotpCode] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   async function submit(event: FormEvent) {
@@ -77,7 +78,7 @@ function Login() {
     setError("");
     setPending(true);
     try {
-      await login(username.trim(), password);
+      await login(username.trim(), password, totpCode);
     } catch (error) {
       setError(error instanceof Error ? error.message : "无法登录");
     } finally {
@@ -164,6 +165,17 @@ function Login() {
                 placeholder="输入密码"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+            <label>
+              动态验证码（启用两步验证时填写）
+              <input
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value)}
               />
             </label>
             <Alert>{error}</Alert>

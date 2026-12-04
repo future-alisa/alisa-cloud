@@ -11,5 +11,7 @@ public class UserDto {
     private String password;
     @ToString.Exclude
     private String newPassword;
+    @ToString.Exclude
+    private String totpCode;
 }
 

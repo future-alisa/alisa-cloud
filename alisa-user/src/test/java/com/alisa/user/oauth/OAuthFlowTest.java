@@ -18,6 +18,11 @@ import org.springframework.security.oauth2.server.authorization.*;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.*;
+import org.springframework.mock.web.MockHttpSession;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.*;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
@@ -30,6 +35,9 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 
 @SpringJUnitWebConfig(OAuthFlowTest.Config.class)
 @TestPropertySource(properties={"alisa.oauth.enabled=true","alisa.oauth.issuer=http://localhost","alisa.oauth.allow-loopback-redirects=true",
+    "alisa.oauth.personal-tokens.enabled=true","alisa.oauth.totp.enabled=true",
+    "alisa.oauth.totp.encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    "alisa.oauth.applications.other.[other\\:target\\:read]=Read targets",
     "alisa.oauth.applications.smallokr.[smallokr\\:target\\:read]=Read SmallOKR targets",
     "alisa.oauth.applications.demo.[demo\\:target\\:read]=Read targets","alisa.oauth.applications.demo.[demo\\:target\\:delete]=Delete targets"})
 class OAuthFlowTest {
@@ -52,7 +60,19 @@ class OAuthFlowTest {
                 });
             return mapper;
         }
-        @Bean IdentityProviderRegistry providers() { return new IdentityProviderRegistry(List.of()); }
+        @Bean IdentityProviderRegistry providers() {
+            return new IdentityProviderRegistry(List.of(new com.alisa.identity.IdentityProvider() {
+                public String id() { return "local"; }
+                public Set<String> methods() { return Set.of("password"); }
+                public com.alisa.identity.VerifiedIdentity authenticate(com.alisa.identity.IdentityCredentials input,
+                        com.alisa.identity.IdentityAuthenticationContext authContext) {
+                    if (!"test-password".equals(input.values().get("password"))) {
+                        throw new com.alisa.identity.AuthenticationRejectedException();
+                    }
+                    return new com.alisa.identity.VerifiedIdentity("urn:alisa:local", input.values().get("username"));
+                }
+            }));
+        }
         @Bean com.alisa.authorization.AuthorizationEngine engine() { return new com.alisa.authorization.AuthorizationEngine(List.of(),Map.of()); }
     }
     @Autowired WebApplicationContext context;
@@ -62,6 +82,87 @@ class OAuthFlowTest {
     MockMvc mvc;
     ObjectMapper json=new ObjectMapper();
     @BeforeEach void setup() { mvc=MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build(); }
+    @Test void accountTotpProtectsBrowserSessionAndRejectsReplay() throws Exception {
+        String subject = "mfa-user";
+        var totp = context.getBean(AccountTotp.class);
+        byte[] key = AccountTotp.newSecret();
+        long step = Instant.now().getEpochSecond() / 30;
+        assertTrue(totp.enable(subject, key, AccountTotp.codeAt(key, step - 1)));
+
+        mvc.perform(post("/login").with(csrf()).param("step", "totp").param("code", AccountTotp.codeAt(key, step)))
+            .andExpect(redirectedUrl("/login?error")).andExpect(unauthenticated());
+        var pending = mvc.perform(post("/login").with(csrf()).param("username", subject).param("password", "test-password"))
+            .andExpect(redirectedUrl("/login?step=totp")).andExpect(unauthenticated()).andReturn();
+        var session = (MockHttpSession) pending.getRequest().getSession(false);
+        mvc.perform(get("/login").session(session).param("step", "totp"))
+            .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("动态验证码")));
+        mvc.perform(post("/login").session(session).with(csrf()).param("step", "totp")
+                .param("code", AccountTotp.codeAt(key, step)))
+            .andExpect(redirectedUrl("/oauth/apps")).andExpect(authenticated().withUsername(subject));
+        assertFalse(totp.verifyLogin(subject, AccountTotp.codeAt(key, step)));
+        assertTrue(totp.verify(subject, AccountTotp.codeAt(key, step + 1), true));
+        assertFalse(totp.enabled(subject));
+    }
+
+    @Test void accountSecurityProducesPrivateEnrollmentQr() throws Exception {
+        var started = mvc.perform(post("/oauth/account/security/start").with(user("enrolling")).with(csrf())
+                .param("username", "enrolling").param("password", "test-password"))
+            .andExpect(redirectedUrl("/oauth/account/security")).andReturn();
+        mvc.perform(get("/oauth/account/security").with(user("enrolling"))
+                .session((MockHttpSession) started.getRequest().getSession(false)))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("data:image/png;base64,")));
+    }
+
+    @Test void personalTokenIsScopedPrivateAndRevocable() throws Exception {
+        String path = "/oauth/account/tokens";
+        String owner = "pat-user";
+        var created = mvc.perform(post(path).with(user(owner)).with(csrf()).param("app", "demo")
+                .param("name", "CLI").param("expiresOn", LocalDate.now(ZoneOffset.UTC).plusDays(7).toString())
+                .param("scopes", "demo:target:read").param("username", owner).param("password", "test-password"))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store")).andReturn();
+        var match = java.util.regex.Pattern.compile("alisa_pat_[A-Za-z0-9_-]{43}")
+            .matcher(created.getResponse().getContentAsString());
+        assertTrue(match.find());
+        String token = match.group();
+        var entry = context.getBean(PersonalTokens.class).require(token);
+        assertEquals(owner, identities.resolve(token).userId());
+        assertEquals(Set.of("demo:target:read"), identities.resolve(token).scopes());
+
+        var resource = apps.resourceServer("admin", "demo", "Demo API");
+        var other = apps.resourceServer("admin", "other", "Other API");
+        mvc.perform(post("/oauth2/introspect").with(httpBasic(resource.clientId(), resource.clientSecret())).param("token", token))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(true))
+            .andExpect(jsonPath("$.scope").value("demo:target:read"));
+        mvc.perform(post("/oauth2/introspect").with(httpBasic(other.clientId(), other.clientSecret())).param("token", token))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false));
+        mvc.perform(get(path).with(user(owner)))
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(token))));
+        mvc.perform(post(path + "/" + entry.id() + "/revoke").with(user("other-user")).with(csrf()))
+            .andExpect(status().isSeeOther());
+        assertEquals(owner, identities.resolve(token).userId());
+        mvc.perform(post(path + "/" + entry.id() + "/revoke").with(user(owner)).with(csrf()))
+            .andExpect(status().isSeeOther());
+        assertThrows(com.alisa.security.AccessFailure.class, () -> identities.resolve(token));
+        mvc.perform(post("/oauth2/introspect").with(httpBasic(resource.clientId(), resource.clientSecret())).param("token", token))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false));
+    }
+
+    @Test void personalTokenRejectsUnknownScopesAndEnforcesExpiry() {
+        var tokens = context.getBean(PersonalTokens.class);
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+            () -> tokens.create("expiring-user", "CLI", "demo", "", Set.of("other:target:read"), today.plusDays(1)));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+            () -> tokens.create("expiring-user", "CLI", "demo", "", Set.of("demo:target:read"), today.plusDays(91)));
+        String token = tokens.create("expiring-user", "CLI", "demo", "", Set.of("demo:target:read"), today.plusDays(1));
+        var entry = tokens.require(token);
+        assertEquals(today.plusDays(1).atStartOfDay(ZoneOffset.UTC).toEpochSecond(), entry.expiresAt());
+        context.getBean(JdbcTemplate.class).update("update oauth_personal_token set expires_at=? where id=?",
+            Instant.now().getEpochSecond() - 1, entry.id());
+        assertThrows(com.alisa.security.AccessFailure.class, () -> identities.resolve(token));
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
     void consentRefreshAndRevocationPreserveUserBoundaries(boolean replay) throws Exception {

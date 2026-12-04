@@ -73,3 +73,26 @@ CREATE TABLE alisa_oauth_refresh_history (
     expires_at timestamp NOT NULL
 );
 CREATE INDEX idx_oauth_refresh_history_expiry ON alisa_oauth_refresh_history(expires_at);
+
+CREATE TABLE IF NOT EXISTS oauth_account_totp (
+    user_id VARCHAR(100) PRIMARY KEY,
+    encrypted_secret VARBINARY(64) NOT NULL,
+    last_step BIGINT NOT NULL,
+    attempt_step BIGINT NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS oauth_personal_token (
+    id VARCHAR(36) PRIMARY KEY,
+    token_hash CHAR(64) NOT NULL UNIQUE,
+    owner_id VARCHAR(100) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    application_id VARCHAR(100) NOT NULL,
+    tenant_id VARCHAR(100) NOT NULL,
+    tenant_version VARCHAR(100) NOT NULL,
+    scopes VARCHAR(1000) NOT NULL,
+    expires_at BIGINT NOT NULL,
+    created_at BIGINT NOT NULL,
+    revoked_at BIGINT,
+    INDEX oauth_personal_token_owner (owner_id)
+);

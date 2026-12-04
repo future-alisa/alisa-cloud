@@ -29,7 +29,7 @@ public class TenantPages {
         for(var t:tenants.list(actor.getName())) html.append("<section><a href='/oauth/tenants/").append(e(t.id())).append("'>").append(e(t.name())).append("</a><p><code>").append(e(t.id())).append("</code> · ").append(e(t.role())).append(t.enabled()?"":" · 已停用").append("</p></section>");
         html.append("<section><h2>创建租户</h2>").append(form(request,"/oauth/tenants",field("名称","name"),"创建")).append("</section><section><h2>接受邀请</h2>")
             .append(form(request,"/oauth/tenants/accept",field("租户 ID","tenant")+field("邀请 ID","invitationId")+field("邀请凭据","token"),"加入租户")).append("</section>");
-        return page("租户管理",html.toString());
+        return page("租户管理","<p><a href='/oauth/account/security'>账号安全</a></p>"+html);
     }
     @PostMapping public ResponseEntity<Void> create(Principal actor,@RequestParam String name) {return home(tenants.create(actor.getName(),name));}
     @PostMapping("/accept") public ResponseEntity<Void> accept(Principal actor,@RequestParam String tenant,@RequestParam String invitationId,@RequestParam String token) {tenants.accept(tenant,actor.getName(),invitationId,token);return home(tenant);}

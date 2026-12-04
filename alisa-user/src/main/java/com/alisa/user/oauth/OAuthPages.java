@@ -37,7 +37,7 @@ public class OAuthPages {
     }
 
     private String legacyPage(String title, String content) {
-        return "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>"+escape(title)+"</title><style>body{font:16px system-ui;max-width:760px;margin:40px auto;padding:16px;color:#243346}section{padding:20px;border:1px solid #ddd;border-radius:12px;margin:16px 0}label{display:block;margin:12px 0}input,select,button{font:inherit;padding:8px}button{cursor:pointer}code{overflow-wrap:anywhere}a{color:#2563ab}</style><h1>"+escape(title)+"</h1><nav><a href='/oauth/apps'>我的应用</a> · <a href='/oauth/connections'>已授权应用</a></nav>"+content+"</html>";
+        return "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>"+escape(title)+"</title><style>body{font:16px system-ui;max-width:760px;margin:40px auto;padding:16px;color:#243346}section{padding:20px;border:1px solid #ddd;border-radius:12px;margin:16px 0}label{display:block;margin:12px 0}input,select,button{font:inherit;padding:8px}button{cursor:pointer}code{overflow-wrap:anywhere}a{color:#2563ab}</style><h1>"+escape(title)+"</h1><nav><a href='/oauth/apps'>我的应用</a> · <a href='/oauth/connections'>已授权应用</a> · <a href='/oauth/account/security'>账号安全</a></nav>"+content+"</html>";
     }
     @GetMapping("/apps")
     public ResponseEntity<String> applications(Principal user,HttpServletRequest request) {
@@ -137,7 +137,7 @@ public class OAuthPages {
               <button type='submit' form='deny'>拒绝</button>
               <button class='primary' type='submit' form='approve'>同意所选功能</button>
             </div>
-            <nav class='foot' aria-label='应用管理'><a href='/oauth/apps'>我的应用</a><a href='/oauth/connections'>已授权应用</a></nav>
+            <nav class='foot' aria-label='应用管理'><a href='/oauth/apps'>我的应用</a><a href='/oauth/connections'>已授权应用</a> · <a href='/oauth/account/security'>账号安全</a></nav>
             </main></body></html>
             """.formatted(escape(client.getClientName()), formFields, permissions, formFields);
         return htmlResponse(OAuthBrowserPaths.html(html), OAuthBrowserPaths.formCallbackSources(client.getRedirectUris()));

@@ -43,8 +43,21 @@ public class OAuthLoginPage {
 
     @GetMapping("/login")
     public ResponseEntity<String> login(HttpServletRequest request, HttpServletResponse response) {
+        var pending = AccountBrowserAuthentication.pending(request);
+        if ("totp".equals(request.getParameter("step")) && pending != null && pending.valid()) {
+            var challenge = AccountSecurityPages.page("两步验证", "<p>请输入身份验证器中 Alisa 账号的 6 位动态验证码。</p>"
+                + AccountSecurityPages.form(request, "/login", "<input type='hidden' name='step' value='totp'>" + AccountSecurityPages.CODE, "验证")
+                + "<p><a href='" + AccountSecurityPages.path(request, "/login") + "'>返回登录</a></p>");
+            String csp = challenge.getHeaders().getFirst("Content-Security-Policy");
+            return ResponseEntity.ok().headers(headers -> {
+                headers.putAll(challenge.getHeaders());
+                headers.set("Content-Security-Policy", csp.replace("form-action 'self';",
+                    "form-action 'self'" + callbackSources(request, response) + ";"));
+                headers.set("Referrer-Policy", "no-referrer");
+            }).body(challenge.getBody());
+        }
         var csrf=(CsrfToken)request.getAttribute(CsrfToken.class.getName());
-        String message=request.getParameter("error")!=null?"<div class='notice error' role='alert'>账号或密码不正确，请重新输入。</div>":
+        String message=request.getParameter("error")!=null?"<div class='notice error' role='alert'>账号、密码或动态验证码不正确，请重新输入。</div>":
             request.getParameter("expired")!=null?"<div class='notice' role='alert'>登录页面已过期，请重新输入账号和密码。</div>":
             request.getParameter("logout")!=null?"<div class='notice' role='status'>你已退出 Alisa 账号。</div>":"";
         String nonce=java.util.UUID.randomUUID().toString();

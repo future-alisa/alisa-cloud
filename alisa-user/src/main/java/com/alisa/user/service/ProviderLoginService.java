@@ -2,6 +2,8 @@ package com.alisa.user.service;
 
 import java.util.List;
 import java.util.Map;
+import com.alisa.user.oauth.AccountTotp;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.alisa.identity.*;
 import com.alisa.user.entity.*;
 import com.alisa.user.mapper.*;
@@ -17,6 +19,7 @@ public class ProviderLoginService {
     private final ExternalIdentityMapper links;
     private final UserMapper users;
     private final AccessTokenService tokens;
+    private AccountTotp totp;
 
     public ProviderLoginService(IdentityProviderRegistry providers, ExternalIdentityMapper links,
             UserMapper users, AccessTokenService tokens) {
@@ -26,7 +29,18 @@ public class ProviderLoginService {
         this.tokens = tokens;
     }
 
+    @Autowired(required = false)
+    void accountTotp(AccountTotp totp) {
+        this.totp = totp;
+    }
+
     public String signin(String providerId, IdentityCredentials credentials) {
+        String code = credentials.values().get("totpCode");
+        if (code != null) {
+            var proof = new java.util.HashMap<>(credentials.values());
+            proof.remove("totpCode");
+            credentials = new IdentityCredentials(credentials.method(), proof);
+        }
         VerifiedIdentity identity = providers.authenticate(providerId, credentials);
         String userId;
         if (LocalIdentityProvider.ID.equals(providerId)) {
@@ -39,6 +53,9 @@ public class ProviderLoginService {
         }
         User user = users.findUserByID(userId);
         if (user == null) throw new AuthenticationRejectedException();
+        if (totp != null && totp.enabled(userId) && !totp.verifyLogin(userId, code)) {
+            throw new AuthenticationRejectedException();
+        }
         return tokens.issue(user);
     }
 
