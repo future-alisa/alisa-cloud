@@ -114,6 +114,27 @@ class OAuthFlowTest {
             .andExpect(content().string(org.hamcrest.Matchers.containsString("data:image/png;base64,")));
     }
 
+    @Test void personalTokenCreationHasItsOwnFormAndPreservesNonSecretFieldsOnError() throws Exception {
+        String path = "/oauth/account/tokens";
+        String owner = "form-owner";
+        String date = LocalDate.now(ZoneOffset.UTC).plusDays(7).toString();
+        mvc.perform(get(path).with(user(owner)))
+            .andExpect(status().isOk())
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("?new=1")))
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("name='password'"))));
+        mvc.perform(get(path).with(user(owner)).param("new", "1").param("app", "demo"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("demo:target:read")))
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("other:target:read"))));
+        mvc.perform(post(path).with(user(owner)).with(csrf()).param("app", "demo")
+                .param("name", "Example CLI").param("expiresOn", date).param("username", owner)
+                .param("scopes", "demo:target:read").param("password", "wrong-password"))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("value='Example CLI'")))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("value='demo:target:read' checked")))
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("wrong-password"))));
+    }
+
     @Test void personalTokenIsScopedPrivateAndRevocable() throws Exception {
         String path = "/oauth/account/tokens";
         String owner = "pat-user";
