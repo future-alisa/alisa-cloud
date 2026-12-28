@@ -9,3 +9,8 @@ resources:
   - deployment-alisa-admin-web.json
   - service-alisa-admin-web.json
   - httproute-alisa-admin.json
+configMapGenerator:
+  - name: alisa-admin-web-nginx
+    namespace: alisa-infra
+    files:
+      - default.conf=nginx.conf

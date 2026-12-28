@@ -29,3 +29,9 @@ Argo CD 的 alisa-cloud 仓库连接使用 HTTP 代理。用 `scripts/prepare-ad
 - SMTP 授权码和 Redis 密码通过集群 Secret 管理。配置后重新创建后台 API Pod，再用团队控制的邮箱验证收件及账号激活。
 
 使用 QQ 邮箱发验证码时，设置 `MAIL_HOST=smtp.qq.com`、`MAIL_PORT=465`、`MAIL_AUTH=true`、`MAIL_SSL=true`、`MAIL_STARTTLS=false`。用户名与发件地址均填完整的 QQ 邮箱地址，`MAIL_PASSWORD` 使用该邮箱的 SMTP 授权码。
+
+## SmallOKR 桌面端租户访问
+
+生产 Web Deployment 挂载本目录 production/nginx.conf。Kustomize 根据配置内容生成带哈希的 ConfigMap，发布时同时同步新配置和 alisa-admin-web Deployment。保留旧配置以便回滚。
+
+Windows 和 macOS 桌面端通过 Bearer 令牌读取租户状态与列表、创建空间和换取空间令牌。仅这些路径对 http://tauri.localhost、https://tauri.localhost 和 tauri://localhost 返回跨域许可。桌面端请求不转发 Cookie。验收时检查 OPTIONS 返回 204，未认证 GET 仍返回 401，其他来源无法获得跨域许可。成员与授权由 API 校验。
